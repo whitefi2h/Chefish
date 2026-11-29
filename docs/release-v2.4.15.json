@@ -1,0 +1,38 @@
+{
+  "date": "2026-11-29",
+  "version": "2.4.15",
+  "status": "published",
+  "validation": "assistant-index-v2.4.15-validation.json",
+  "latestStable": true,
+  "buildPassed": true,
+  "signedInstaller": true,
+  "manifestVersionAndSignatureMatch": true,
+  "publicUpdaterManifestVerified": true,
+  "releaseUrl": "https://github.com/whitefi2h/Chefish/releases/tag/v2.4.15",
+  "assets": [
+    {
+      "name": "chefish.exe",
+      "bytes": 63091200,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.4.15/chefish.exe"
+    },
+    {
+      "name": "Chefish_2.4.15_x64-setup.exe",
+      "bytes": 44806104,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.4.15/Chefish_2.4.15_x64-setup.exe"
+    },
+    {
+      "name": "Chefish_2.4.15_x64-setup.exe.sig",
+      "bytes": 440,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.4.15/Chefish_2.4.15_x64-setup.exe.sig"
+    },
+    {
+      "name": "latest.json",
+      "bytes": 848,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.4.15/latest.json"
+    }
+  ],
+  "sourceCommit": "236c9d770c3b476f6ee9c76e05538311cb44533a",
+  "sourcePushed": true,
+  "publishedAt": "2026-11-29T13:27:33Z",
+  "publicAssetsVerified": true
+}
