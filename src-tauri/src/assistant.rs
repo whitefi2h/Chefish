@@ -99,22 +99,30 @@ fn context_week(conn: &Connection, week: Option<&str>, today: &str) -> Result<St
     }
 }
 
-// Recognize the explicit receipt-list form, leaving dates, locations and other
-// instructions to the conversational path.
+// Recognize a dated receipt list before constructing any model context.
 struct ReceiptItem<'a> {
     name: &'a str,
     amount: Option<(&'a str, &'a str)>,
 }
 
-fn receipt_items(messages: &Value) -> Option<Vec<ReceiptItem<'_>>> {
+enum ReceiptDate<'a> {
+    Relative(&'static str),
+    Calendar(&'a str),
+}
+
+fn receipt_items(messages: &Value) -> Option<(ReceiptDate<'_>, Vec<ReceiptItem<'_>>)> {
     let latest = messages.as_array()?.last()?;
     if latest["role"] != "user" {
         return None;
     }
     let (prefix, list) = latest["content"].as_str()?.trim().split_once(['：', ':'])?;
-    if !matches!(prefix.trim(), "今天入库" | "入库" | "帮我入库" | "食材入库") {
-        return None;
-    }
+    let date = match prefix.trim().strip_suffix("入库")?.trim() {
+        "" | "帮我" | "食材" | "今天" | "今日" => ReceiptDate::Relative("+0 days"),
+        "昨天" | "昨日" => ReceiptDate::Relative("-1 day"),
+        "前天" => ReceiptDate::Relative("-2 days"),
+        date if db::valid_date(date) => ReceiptDate::Calendar(date),
+        _ => return None,
+    };
     let items = list
         .trim()
         .trim_end_matches(['。', '！', '!'])
@@ -172,7 +180,7 @@ fn receipt_items(messages: &Value) -> Option<Vec<ReceiptItem<'_>>> {
             Some(ReceiptItem { name, amount })
         })
         .collect::<Option<Vec<_>>>()?;
-    (items.len() <= 50).then_some(items)
+    (items.len() <= 50).then_some((date, items))
 }
 
 pub fn receipt_proposal(
@@ -181,24 +189,33 @@ pub fn receipt_proposal(
     messages: &Value,
     week: Option<&str>,
 ) -> Result<Option<Value>> {
-    let Some(items) = receipt_items(messages) else {
+    let Some((date, items)) = receipt_items(messages) else {
         return Ok(None);
     };
     let rough = db::measurement::rough(conn)?;
     if rough && items.iter().any(|item| item.amount.is_some()) {
         return Ok(None);
     }
-    if !rough && items.iter().any(|item| item.amount.is_none()) {
-        return Ok(Some(
-            json!({"action":"none","message":"当前使用精确计量，请补上每样食材的数量和单位，例如「今天入库：橙子3个、芹菜200g」。"}),
-        ));
-    }
     let today = db::shopping::local_today(conn)?;
+    let received = match date {
+        ReceiptDate::Relative(offset) => {
+            conn.query_row("SELECT date(?1, ?2)", [&today, offset], |r| r.get(0))?
+        }
+        ReceiptDate::Calendar(date) => date.to_owned(),
+    };
+    if received > today {
+        return Ok(Some(json!({"action":"none","message":"入库日期不能晚于今天，请核对日期。"})));
+    }
+    if !rough && items.iter().any(|item| item.amount.is_none()) {
+        return Ok(Some(json!({"action":"none","message":format!(
+            "当前使用精确计量，请补上每样食材的数量和单位，例如「{received}入库：橙子3个、芹菜200g」。"
+        )})));
+    }
     let commands = items.iter().map(|&ReceiptItem { name, amount }| {
         if let Some((quantity, unit)) = amount {
-            json!({"type":"receive_lot","draft":{"name":name,"category":"自动分类","quantity":quantity,"unit":unit,"location":"未指定","received":today,"expires":null,"precision":"exact"}})
+            json!({"type":"receive_lot","draft":{"name":name,"category":"自动分类","quantity":quantity,"unit":unit,"location":"未指定","received":received,"expires":null,"precision":"exact"}})
         } else {
-            json!({"type":"receive_level_lot","name":name,"category":"自动分类","level":1})
+            json!({"type":"receive_level_lot","name":name,"category":"自动分类","level":1,"received":received})
         }
     }).collect();
     let revision: String = conn.query_row(
@@ -206,13 +223,14 @@ pub fn receipt_proposal(
         [],
         |r| r.get(0),
     )?;
-    let proposal = prepare(
+    let mut proposal = prepare(
         conn,
         store,
         commands,
         &revision,
         &context_week(conn, week, &today)?,
     )?;
+    proposal.changes.insert(0, json!({"section":"入库日期","before":"","after":received}));
     Ok(Some(
         json!({"action":"operate","proposal":proposal,"message":"已整理入库清单，请核对后确认。"}),
     ))
@@ -1029,13 +1047,14 @@ mod tests {
         let mut conn = seed();
         conn.execute("UPDATE app_settings SET value=?1 WHERE key='shopping_memo'", ["旧采购备忘".repeat(20000)]).unwrap();
         assert!(context(&conn, None).unwrap().to_string().len() > 250_000);
-        let messages = json!([{"role":"user","content":"今天入库：苹果、小白菜、鸡蛋、南瓜、口蘑、面条。"}]);
+        let messages = json!([{"role":"user","content":"昨天入库：苹果、小白菜、鸡蛋、南瓜、口蘑、面条"}]);
         let store = Proposals::default();
         let clarification = receipt_proposal(&conn, &store, &messages, None).unwrap().unwrap();
         assert_eq!(clarification["action"], "none");
-        let measured = json!([{"role":"user","content":"今天入库：橙子3个、芹菜200g"}]);
+        let measured = json!([{"role":"user","content":"2026-10-19入库：橙子3个、芹菜200g"}]);
         let exact = receipt_proposal(&conn, &store, &measured, None).unwrap().unwrap();
         assert_eq!(exact["proposal"]["operations"].as_array().unwrap().len(), 2);
+        assert_eq!(exact["proposal"]["changes"][0]["after"], "2026-10-19");
         assert!(db::snapshot(&conn).unwrap()["lots"].as_array().unwrap().is_empty());
 
         let mut preferences = db::preferences::load(&conn).unwrap();
@@ -1048,10 +1067,14 @@ mod tests {
         apply(&mut conn, &store, proposal["id"].as_str().unwrap(), false).unwrap();
         let snapshot = db::snapshot(&conn).unwrap();
         let lots = snapshot["lots"].as_array().unwrap();
+        let yesterday: String = conn.query_row(
+            "SELECT date('now','localtime','-1 day')", [], |r| r.get(0)
+        ).unwrap();
+        assert_eq!(proposal["changes"][0]["after"], yesterday);
         assert_eq!(lots.len(), 6);
-        assert!(lots.iter().all(|lot| lot["level"] == 1));
-        assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子两个"}])).map(|v| v.len()), None);
-        assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子放冷藏"}])).map(|v| v.len()), None);
+        assert!(lots.iter().all(|lot| lot["level"] == 1 && lot["received"] == yesterday));
+        assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子两个"}])).map(|(_, items)| items.len()), None);
+        assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子放冷藏"}])).map(|(_, items)| items.len()), None);
     }
 
     fn seed() -> Connection {

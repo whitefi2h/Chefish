@@ -803,7 +803,7 @@ pub fn purchase_level(tx:&Transaction,key:Option<String>,mut expected:i64,ingred
             if row["source"]=="plan" && row["hidden"]!=true && ingredient_standard::canonical_id(tx,row["ingredientId"].as_str().unwrap())?==canonical && (number(row["remaining"].as_str().unwrap())?>Decimal::ZERO || number(row["unreceived"].as_str().unwrap())?>Decimal::ZERO) {group.push(row);}
         }
         if group.is_empty(){return Ok(());}
-        let lot=measurement::receive(tx,group[0]["name"].as_str().unwrap(),"自动分类",1)?;
+        let lot=measurement::receive(tx,group[0]["name"].as_str().unwrap(),"自动分类",1,None)?;
         for row in group {
             let mut key=row["id"].as_str().map(str::to_owned);
             if number(row["remaining"].as_str().unwrap())?>Decimal::ZERO {

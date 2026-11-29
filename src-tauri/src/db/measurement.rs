@@ -53,8 +53,18 @@ pub fn value(conn: &Connection, level: i64, source: &str) -> Result<Value> {
         json!({"level":level,"source":source,"referenceServings":preferences::load(conn)?.default_servings}),
     )
 }
-pub fn receive(tx: &Transaction, name: &str, category: &str, level: i64) -> Result<String> {
+pub fn receive(
+    tx: &Transaction,
+    name: &str,
+    category: &str,
+    level: i64,
+    received: Option<&str>,
+) -> Result<String> {
     let today = shopping::local_today(tx)?;
+    let received = received.unwrap_or(&today);
+    if received > today.as_str() {
+        return Err(error("INVALID_INPUT", "入库日期不能晚于今天"));
+    }
     let lot = inventory::receive_batch(
         tx,
         InventoryDraft {
@@ -63,7 +73,7 @@ pub fn receive(tx: &Transaction, name: &str, category: &str, level: i64) -> Resu
             quantity: "1".into(),
             unit: "个".into(),
             location: "未指定".into(),
-            received: today,
+            received: received.to_owned(),
             expires: None,
             precision: "rough".into(),
         },

@@ -122,7 +122,13 @@ pub struct RecipeDraft {
 pub enum Command {
     EditLevelLot {lot_id: String, expected_version: i64, #[serde(default)] expected_stock_revision: Option<String>, draft: inventory::InventoryEdit, level: Option<i64>},
     SetStockLevel { change: measurement::LevelChange },
-    ReceiveLevelLot { name: String, category: String, level: i64 },
+    ReceiveLevelLot {
+        name: String,
+        category: String,
+        level: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        received: Option<String>,
+    },
     PurchaseLevelShopping { line_id: Option<String>, expected_version: i64, ingredient_id: String, unit: String, week_start: Option<String> },
     CompleteLevelCooking { draft: cooking::CompleteDraft, changes: Vec<measurement::LevelChange> },
     SaveRecipeTagDefinitions {
@@ -1053,7 +1059,9 @@ fn apply(tx: &Transaction, command: Command) -> Result<()> {
             if let Some(level)=level { inventory::set_level(tx,&measurement::LevelChange{lot_id,expected_version:expected_version+1,expected_stock_revision:None,level},"manual")?; }
         }
         Command::SetStockLevel { change } => { inventory::set_level(tx, &change, "manual")?; }
-        Command::ReceiveLevelLot { name,category,level } => {measurement::receive(tx,&name,&category,level)?;}
+        Command::ReceiveLevelLot { name, category, level, received } => {
+            measurement::receive(tx, &name, &category, level, received.as_deref())?;
+        }
         Command::PurchaseLevelShopping {line_id,expected_version,ingredient_id,unit,week_start} => shopping::purchase_level(tx,line_id,expected_version,&ingredient_id,&unit,week_start)?,
         Command::CompleteLevelCooking { draft, changes } => cooking::complete_levels(tx,draft,changes)?,
         Command::SaveRecipeTagDefinitions {
@@ -1701,7 +1709,7 @@ fn toggle(tx: &Transaction, table: &str, recipe: &str, enabled: bool) -> Result<
     }
     Ok(())
 }
-fn valid_date(date: &str) -> bool {
+pub(crate) fn valid_date(date: &str) -> bool {
     if date.len() != 10 || !date.is_ascii() || &date[4..5] != "-" || &date[7..8] != "-" {
         return false;
     }

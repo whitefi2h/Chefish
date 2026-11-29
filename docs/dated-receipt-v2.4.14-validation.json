@@ -1,0 +1,55 @@
+{
+  "date": "2026-11-29",
+  "version": "2.4.14",
+  "schema": 19,
+  "changes": [
+    "Relative receipt dates and ISO dates resolve locally before assistant context construction or model dispatch.",
+    "The proposal displays the resolved date and confirmed stock lots store that date, including rough lots.",
+    "Existing undated receipt commands retain the local-today default."
+  ],
+  "checks": {
+    "rust": {
+      "log": "review/dated-receipt-rust.log",
+      "passed": 198,
+      "ignored": 14
+    },
+    "unit": {
+      "passed": 51,
+      "skipped": 15
+    },
+    "browser": {
+      "passed": 16,
+      "log": "review/dated-receipt-ui.log"
+    },
+    "lint": true,
+    "typecheck": true,
+    "build": {
+      "signedInstaller": true,
+      "passed": true,
+      "assets": [
+        {
+          "path": "src-tauri/target/release/chefish.exe",
+          "bytes": 62925824
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.4.14_x64-setup.exe",
+          "bytes": 44768629
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.4.14_x64-setup.exe.sig",
+          "bytes": 440
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/latest.json",
+          "bytes": 857
+        }
+      ],
+      "log": "review/dated-receipt-release.log",
+      "manifestVersionAndSignatureMatch": true
+    }
+  },
+  "personalKitchenAccessed": false,
+  "limitations": [
+    "Validated isolated SQLite with an oversized context and Playwright with a mocked native bridge. Receipts with additional instructions outside the local list form still use the conversational route."
+  ]
+}

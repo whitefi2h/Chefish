@@ -78,6 +78,7 @@ async function stub(page: Page, failure = "") {
                   id: "receipt-proposal",
                   operations: ["食材入库"],
                   changes: [
+                    { section: "入库日期", before: "", after: "2026-11-28" },
                     { section: "库存", before: "", after: "橙子 · 充足" },
                   ],
                   destructive: false,
@@ -577,19 +578,20 @@ test("malformed model reply uses genuine page content and never turns a challeng
   expect(result.rejected).toBe(true);
 });
 
-test("local receipt can be sent without a configured model", async ({
+test("dated local receipt shows its date without a configured model", async ({
   page,
 }) => {
   await stub(page, "local-receipt");
   await assistant(page);
   await expect(page.getByText("模型未配置", { exact: true })).toBeVisible();
   const input = page.getByLabel("对厨房助手说");
-  await input.fill("今天入库：橙子");
+  await input.fill("昨天入库：橙子");
   await expect(
     page.getByRole("button", { name: "发送", exact: true }),
   ).toBeEnabled();
   await input.press("Enter");
   await expect(page.getByText("橙子 · 充足", { exact: true })).toBeVisible();
+  await expect(page.getByText("2026-11-28", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "同意并执行", exact: true }),
   ).toBeVisible();
