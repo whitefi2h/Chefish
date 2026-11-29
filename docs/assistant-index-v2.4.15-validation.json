@@ -1,0 +1,55 @@
+{
+  "date": "2026-11-29",
+  "version": "2.4.15",
+  "schema": 19,
+  "changes": [
+    "The chat assistant sends a small index of recipe and stock name samples, the date and minimal preferences on its first turn.",
+    "Explicit read requests fetch relevant data with scoped queries and bounded pages; only selected recipe revisions are loaded in detail.",
+    "Search, navigation and conversation do not depend on the serialized full kitchen snapshot. Local purchases and approved writes retain their existing validation."
+  ],
+  "checks": {
+    "rust": {
+      "log": "review/assistant-index-rust.log",
+      "ignored": 14,
+      "passed": 200
+    },
+    "unit": {
+      "passed": 51,
+      "skipped": 15
+    },
+    "browser": {
+      "passed": 20,
+      "log": "review/assistant-index-ui.log"
+    },
+    "lint": true,
+    "typecheck": true,
+    "build": {
+      "signedInstaller": true,
+      "manifestVersionAndSignatureMatch": true,
+      "assets": [
+        {
+          "path": "src-tauri/target/release/chefish.exe",
+          "bytes": 63091200
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.4.15_x64-setup.exe",
+          "bytes": 44806104
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.4.15_x64-setup.exe.sig",
+          "bytes": 440
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/latest.json",
+          "bytes": 848
+        }
+      ],
+      "log": "review/assistant-index-release.log",
+      "passed": true
+    }
+  },
+  "personalKitchenAccessed": false,
+  "limitations": [
+    "Verified with isolated SQLite, injected model responses, and browser IPC fixtures. The proactive steward has its own pipeline and is outside the chat change."
+  ]
+}

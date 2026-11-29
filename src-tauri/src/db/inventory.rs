@@ -516,8 +516,11 @@ pub fn update_snapshot(conn: &Connection, base_revision: &str) -> Result<Value> 
     )
 }
 pub fn events(conn: &Connection) -> Result<Vec<Value>> {
-    let mut stmt=conn.prepare("SELECT e.id,e.lot_id,e.kind,e.before_amount,e.after_amount,a.name,b.name,e.after_version,e.reason,e.reversed_event_id,e.occurred_at FROM inventory_events e JOIN storage_locations a ON a.id=e.before_location JOIN storage_locations b ON b.id=e.after_location ORDER BY e.rowid DESC")?;
-    let rows=stmt.query_map([],|r|Ok(json!({"id":r.get::<_,String>(0)?,"lotId":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"before":r.get::<_,String>(3)?,"after":r.get::<_,String>(4)?,"beforeLocation":r.get::<_,String>(5)?,"afterLocation":r.get::<_,String>(6)?,"afterVersion":r.get::<_,i64>(7)?,"reason":r.get::<_,String>(8)?,"reversedEventId":r.get::<_,Option<String>>(9)?,"occurredAt":r.get::<_,String>(10)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+    events_for_lot(conn, None)
+}
+pub fn events_for_lot(conn: &Connection, lot_id: Option<&str>) -> Result<Vec<Value>> {
+    let mut stmt=conn.prepare("SELECT e.id,e.lot_id,e.kind,e.before_amount,e.after_amount,a.name,b.name,e.after_version,e.reason,e.reversed_event_id,e.occurred_at FROM inventory_events e JOIN storage_locations a ON a.id=e.before_location JOIN storage_locations b ON b.id=e.after_location WHERE (?1 IS NULL OR e.lot_id=?1) ORDER BY e.rowid DESC")?;
+    let rows=stmt.query_map([lot_id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"lotId":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"before":r.get::<_,String>(3)?,"after":r.get::<_,String>(4)?,"beforeLocation":r.get::<_,String>(5)?,"afterLocation":r.get::<_,String>(6)?,"afterVersion":r.get::<_,i64>(7)?,"reason":r.get::<_,String>(8)?,"reversedEventId":r.get::<_,Option<String>>(9)?,"occurredAt":r.get::<_,String>(10)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
     let mut rows = rows;
     let levels_ready=conn.query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0))? >= 19;
     for row in &mut rows {

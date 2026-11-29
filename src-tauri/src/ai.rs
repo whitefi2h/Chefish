@@ -236,19 +236,28 @@ pub struct Route {
     pub page: Option<String>,
 }
 pub fn route(messages: Value, candidates: Value, local: Value) -> Result<Route> {
-    if messages.to_string().len() > 20000 || candidates.to_string().len() > 25000 {
-        return Err(fail("INVALID_INPUT", "对话过长，请开始新对话"));
+    route_with(messages, candidates, local, |payload| {
+        completion(include_str!("assistant_prompt.txt"), payload)
+    })
+}
+
+pub(crate) fn route_with(
+    mut messages: Value, mut candidates: Value, local: Value,
+    complete: impl FnOnce(Value) -> Result<Value>,
+) -> Result<Route> {
+    if let Some(turns) = messages.as_array_mut() {
+        while turns.len() > 1 && turns.iter().map(|turn| turn.to_string().len() + 1).sum::<usize>() > 20_000 {
+            turns.remove(0);
+        }
     }
-    if local.to_string().len() > 250000 {
-        return Err(fail(
-            "CONTEXT_TOO_LARGE",
-            "本地数据过多，请先减少筛选范围或整理历史记录",
-        ));
+    if let Some(rows) = candidates.as_array_mut() {
+        for row in rows {
+            if let Some(fields) = row.as_object_mut() {
+                fields.retain(|key, _| matches!(key.as_str(), "id"|"title"|"url"|"rating"|"madeCount"|"author"));
+            }
+        }
     }
-    let result = completion(
-        include_str!("assistant_prompt.txt"),
-        json!({"messages":messages,"candidates":candidates,"local":local}),
-    )?;
+    let result = complete(json!({"messages":messages,"candidates":candidates,"local":local}))?;
     let out: Route = serde_json::from_value(result)
         .map_err(|_| fail("AI_RESPONSE", "助手返回格式不正确，请重试"))?;
     if ![

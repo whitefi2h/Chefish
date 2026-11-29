@@ -665,33 +665,23 @@ async fn kitchen_ai_route(
         {
             return Ok(result);
         }
-        assistant::context(conn, week_start.as_deref())?
-    };
-    local["pendingProposal"] = assistant::pending(&proposals, proposal_id.as_deref());
-    let mut revision = local["snapshot"]["dataRevision"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
-    let week = local["weekStart"].as_str().unwrap_or("").to_string();
-    if let Some(commands) = assistant::purchase_intent(&local, &messages) {
-        if commands.is_empty() {
-            return Ok(
-                serde_json::json!({"action":"none","message":"这些调料已经是备有状态，无需再勾选。"}),
-            );
+        let local = assistant::routing_context(conn, week_start.as_deref())?;
+        if let Some(commands) = assistant::local_purchase(conn, &local, &messages)? {
+            if commands.is_empty() {
+                return Ok(serde_json::json!({"action":"none","message":"这些调料已经是备有状态，无需再勾选。"}));
+            }
+            let proposal = assistant::prepare(
+                conn, &proposals, commands,
+                local["snapshot"]["dataRevision"].as_str().unwrap(),
+                local["weekStart"].as_str().unwrap(),
+            )?;
+            return Ok(serde_json::json!({"action":"operate","message":"已按当前待购量整理，确认后标记已购买。","proposal":proposal}));
         }
-        let guard = database.0.lock().map_err(|_| db::ApiError {
-            code: "DATABASE_ERROR".into(),
-            message: "数据库不可用".into(),
-        })?;
-        let conn = guard.as_ref().ok_or_else(|| db::ApiError {
-            code: "DATABASE_ERROR".into(),
-            message: database.1.clone(),
-        })?;
-        let proposal = assistant::prepare(conn, &proposals, commands, &revision, &week)?;
-        return Ok(
-            serde_json::json!({"action":"operate","message":"已按当前待购量整理，确认后标记已购买。","proposal":proposal}),
-        );
-    }
+        local
+    };
+    local["pendingProposal"] = assistant::limit_record(assistant::pending(&proposals, proposal_id.as_deref()));
+    let mut revision = local["snapshot"]["dataRevision"].as_str().unwrap().to_owned();
+    let week = local["weekStart"].as_str().unwrap().to_owned();
     let mut corrections = 0;
     let mut refreshes = 0;
     for _ in 0..8 {
@@ -710,15 +700,12 @@ async fn kitchen_ai_route(
                     code: "DATABASE_ERROR".into(),
                     message: database.1.clone(),
                 })?;
-                match assistant::read(conn, request.clone()) {
+                match assistant::read_for_chat(conn, &request) {
                     Ok(v) => v,
                     Err(e) => serde_json::json!({"error":e}),
                 }
             };
-            local["toolResults"]
-                .as_array_mut()
-                .unwrap()
-                .push(serde_json::json!({"request":request,"result":value}));
+            assistant::push_chat_result(&mut local, request, value);
             continue;
         }
         let mut out = serde_json::to_value(&route).map_err(|_| db::ApiError {
@@ -807,9 +794,9 @@ async fn kitchen_ai_route(
                 Ok(preview) => out["proposal"] = serde_json::to_value(preview).unwrap(),
                 Err(e) if e.code == "STALE_REVISION" && refreshes < 2 => {
                     refreshes += 1;
-                    local = assistant::context(conn, Some(&week))?;
+                    local = assistant::routing_context(conn, Some(&week))?;
                     local["pendingProposal"] =
-                        assistant::pending(&proposals, proposal_id.as_deref());
+                        assistant::limit_record(assistant::pending(&proposals, proposal_id.as_deref()));
                     revision = local["snapshot"]["dataRevision"].as_str().unwrap().into();
                     continue;
                 }
@@ -819,7 +806,9 @@ async fn kitchen_ai_route(
                             .contains(&e.code.as_str()) =>
                 {
                     corrections += 1;
-                    local["toolResults"].as_array_mut().unwrap().push(serde_json::json!({"request":{"kind":"validate_proposal","commands":route.commands},"result":{"error":e,"instruction":"仅修正操作格式和无效参数，保留用户意图。每项用type指定命令名，绝不能用operation指定receive_lot等命令。quantity用字符串。receive_lot只包含draft，draft内name/category/quantity/unit/location/received/expires/precision，包袋可交给程序统一。不要丢掉有效操作。save_plan字段plan_id,expected_version,draft内部recipe_revision_id,custom_title,day,meal,servings，不能用camelCase；不要增加未定义字段。返回完整的替代commands，不要声称已执行。"}}));
+                    assistant::push_chat_result(&mut local, serde_json::json!({"kind":"validate_proposal"}),
+                        assistant::limit_record(serde_json::json!({"error":e,"commands":route.commands})));
+
                     continue;
                 }
                 Err(e) => {

@@ -10,7 +10,7 @@ pub mod ingredient_resolution;
 pub mod ingredient_standard;
 mod inventory;
 mod shelf_life;
-pub use inventory::lots as inventory_rows;
+pub use inventory::{events_for_lot as inventory_events_for_lot, lots as inventory_rows};
 pub use inventory::update_snapshot as inventory_update;
 mod library;
 mod planner;
@@ -1614,22 +1614,45 @@ pub fn recipe_history(conn: &Connection, recipe: &str) -> Result<Value> {
     tx.commit()?;
     Ok(json!(rows))
 }
+pub(crate) fn recipe_for_assistant(conn: &Connection, id: &str, rev: Option<&str>) -> Result<Value> {
+    let revision: String = conn.query_row(
+        "SELECT v.id FROM recipes r JOIN recipe_revisions v ON v.recipe_id=r.id
+         WHERE r.id=?1 AND v.id=coalesce(?2,r.current_revision_id)",
+        params![id, rev],
+        |r| r.get(0),
+    ).optional()?.ok_or_else(|| error("NOT_FOUND", "菜谱或版本不存在"))?;
+    let mut recipe = recipe_detail(conn, &revision, false)?;
+    let mut stmt = conn.prepare(
+        "SELECT i.id,i.name FROM recipe_ingredients ri JOIN ingredients i ON i.id=ri.ingredient_id WHERE ri.revision_id=?1",
+    )?;
+    let names = stmt.query_map([revision], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?
+        .collect::<std::result::Result<std::collections::BTreeMap<_,_>,_>>()?;
+    recipe["ingredientNames"] = json!(names);
+    recipe.as_object_mut().unwrap().remove("image");
+    Ok(recipe)
+}
+
 fn recipe_snapshot(conn: &Connection, rev: &str) -> Result<Value> {
+    recipe_detail(conn, rev, true)
+}
+fn recipe_detail(conn: &Connection, rev: &str, include_media: bool) -> Result<Value> {
     let mut recipe = conn.query_row("SELECT r.id,v.id,v.revision_number,v.name,c.name,v.subtitle,v.minutes,v.servings,v.seasoning FROM recipe_revisions v JOIN recipes r ON r.id=v.recipe_id JOIN categories c ON c.id=r.category_id WHERE v.id=?1", [rev], |r| Ok(json!({"id":r.get::<_,String>(0)?,"revisionId":r.get::<_,String>(1)?,"revisionNumber":r.get::<_,i64>(2)?,"name":r.get::<_,String>(3)?,"category":r.get::<_,String>(4)?,"subtitle":r.get::<_,String>(5)?,"minutes":r.get::<_,i64>(6)?,"servings":r.get::<_,i64>(7)?,"seasoning":r.get::<_,String>(8)?,"image":"placeholder"})))?;
-    let media: Option<String> = conn
-        .query_row(
-            "SELECT content FROM recipe_media WHERE revision_id=?1",
-            [rev],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(raw) = media {
-        let data: Value =
-            serde_json::from_str(&raw).map_err(|_| error("DATABASE_ERROR", "图片内容无法读取"))?;
-        if let Some(cover) = data["cover"].as_str() {
-            recipe["image"] = json!(cover);
+    if include_media {
+        let media: Option<String> = conn
+            .query_row(
+                "SELECT content FROM recipe_media WHERE revision_id=?1",
+                [rev],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(raw) = media {
+            let data: Value =
+                serde_json::from_str(&raw).map_err(|_| error("DATABASE_ERROR", "图片内容无法读取"))?;
+            if let Some(cover) = data["cover"].as_str() {
+                recipe["image"] = json!(cover);
+            }
+            recipe["media"] = data;
         }
-        recipe["media"] = data;
     }
     let mut req = conn.prepare("SELECT ingredient_id,amount_decimal,unit FROM recipe_ingredients WHERE revision_id=?1 ORDER BY position")?;
     recipe["requirements"] = json!(req.query_map([rev], |r|Ok(json!({"ingredientId":r.get::<_,String>(0)?,"quantity":r.get::<_,String>(1)?,"unit":r.get::<_,String>(2)?})))?.collect::<std::result::Result<Vec<_>,_>>()?);

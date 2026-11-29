@@ -88,6 +88,53 @@ pub fn context(conn: &Connection, week: Option<&str>) -> Result<Value> {
     )
 }
 
+pub fn routing_context(conn: &Connection, week: Option<&str>) -> Result<Value> {
+    let today = db::shopping::local_today(conn)?;
+    let week = context_week(conn, week, &today)?;
+    let revision: String = conn.query_row(
+        "SELECT value FROM app_settings WHERE key='data_revision'",
+        [],
+        |row| row.get(0),
+    )?;
+    let preferences = db::preferences::load(conn)?;
+    let mut recipes = conn.prepare(
+        "SELECT substr(v.name,1,36) FROM recipes r JOIN recipe_revisions v ON v.id=r.current_revision_id WHERE r.archived=0 ORDER BY r.rowid DESC LIMIT 12",
+    )?;
+    let recipe_names = recipes
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut stock = conn.prepare(
+        "SELECT substr(i.name,1,36) FROM ingredients i WHERE EXISTS(
+            SELECT 1 FROM inventory_lots l LEFT JOIN inventory_measurements m ON m.lot_id=l.id
+            WHERE l.ingredient_id=i.id AND coalesce(m.level>=0, l.amount_decimal<>'0')
+            AND NOT EXISTS(SELECT 1 FROM app_settings WHERE key='inventory_deleted:'||l.id))
+         ORDER BY i.rowid DESC LIMIT 12",
+    )?;
+    let stock_names = stock
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(json!({
+        "today": today, "weekStart": week, "snapshot": {"dataRevision": revision},
+        "index": {"recipeNameSample":recipe_names,"inventoryNameSample":stock_names},
+        "preferences": {"inventoryMode": preferences.inventory_mode, "defaultServings": preferences.default_servings},
+        "toolResults": [],
+    }))
+}
+
+pub fn local_purchase(
+    conn: &Connection,
+    local: &Value,
+    messages: &Value,
+) -> Result<Option<Vec<Value>>> {
+    let Some(targets) = purchase_targets(messages) else {
+        return Ok(None);
+    };
+    let mut stock = local.clone();
+    stock["snapshot"]["seasonings"] = db::seasonings::supplies(conn)?;
+    stock["shopping"] = db::shopping::forecast(conn, local["weekStart"].as_str().unwrap())?;
+    Ok(match_purchase_targets(&stock, targets))
+}
+
 fn context_week(conn: &Connection, week: Option<&str>, today: &str) -> Result<String> {
     match week {
         Some(week) => Ok(week.to_owned()),
@@ -238,7 +285,7 @@ pub fn receipt_proposal(
 
 // Resolve only an explicit "already bought / cross off" statement against actual pending items.
 // Ambiguous names and quantities stay with the model for clarification.
-pub fn purchase_intent(local: &Value, messages: &Value) -> Option<Vec<Value>> {
+fn purchase_targets(messages: &Value) -> Option<Vec<String>> {
     let input = messages.as_array()?.last()?["content"].as_str()?;
     if input.contains('?')
         || input.contains('？')
@@ -299,6 +346,15 @@ pub fn purchase_intent(local: &Value, messages: &Value) -> Option<Vec<Value>> {
     if targets.is_empty() || targets.len() > 12 {
         return None;
     }
+    Some(targets.into_iter().map(str::to_owned).collect())
+}
+
+#[cfg(test)]
+fn purchase_intent(local: &Value, messages: &Value) -> Option<Vec<Value>> {
+    match_purchase_targets(local, purchase_targets(messages)?)
+}
+
+fn match_purchase_targets(local: &Value, targets: Vec<String>) -> Option<Vec<Value>> {
     let mut commands = Vec::new();
     let supplies = local["snapshot"]["seasonings"].as_array()?;
     let lines = local["shopping"]["items"].as_array()?;
@@ -311,7 +367,7 @@ pub fn purchase_intent(local: &Value, messages: &Value) -> Option<Vec<Value>> {
     for target in targets {
         let matches = supplies
             .iter()
-            .filter(|s| db::seasonings::canonical(target) == s["name"].as_str().unwrap_or(""))
+            .filter(|s| db::seasonings::canonical(&target) == s["name"].as_str().unwrap_or(""))
             .collect::<Vec<_>>();
         if matches.len() == 1 {
             if matches[0]["missing"] == true {
@@ -324,7 +380,7 @@ pub fn purchase_intent(local: &Value, messages: &Value) -> Option<Vec<Value>> {
             .filter(|l| {
                 l["hidden"] != true
                     && l["remaining"].as_str().is_some_and(|n| n != "0")
-                    && alias(target) == alias(l["name"].as_str().unwrap_or(""))
+                    && alias(&target) == alias(l["name"].as_str().unwrap_or(""))
             })
             .collect::<Vec<_>>();
         if matches.len() != 1 {
@@ -376,6 +432,291 @@ pub fn read(conn: &Connection, value: Value) -> Result<Value> {
     without_media(&mut out);
     Ok(out)
 }
+const READ_BUDGET: usize = 24_000;
+
+// Keep IDs and records intact, so a returned page can safely be used in a proposal.
+fn page(rows: impl IntoIterator<Item = Value>, offset: usize) -> Value {
+    let mut items = Vec::new();
+    let mut used = 0;
+    let mut next = None;
+    for (i, row) in rows.into_iter().enumerate().skip(offset) {
+        let size = row.to_string().len() + 1;
+        if size > READ_BUDGET && items.is_empty() {
+            return json!({"items":[],"nextOffset":i+1,"error": {"code":"RECORD_TOO_LARGE", "message":"当前单条记录过长。可读取下一页。"}});
+        }
+        if items.len() == 30 || used + size > READ_BUDGET {
+            next = Some(i);
+            break;
+        }
+        used += size;
+        items.push(row);
+    }
+    json!({"items":items,"nextOffset":next})
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Lookup {
+    Recipe {
+        id: String,
+        #[serde(rename = "revisionId")]
+        revision_id: Option<String>,
+        #[serde(rename = "stepOffset")]
+        step_offset: Option<usize>,
+    },
+    Recipes {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        archived: bool,
+        #[serde(default)]
+        offset: usize,
+    },
+    Inventory {
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    Plans {
+        #[serde(rename = "weekStart")]
+        week_start: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    Notes {
+        id: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    InventoryHistory {
+        #[serde(rename = "lotId")]
+        lot_id: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    History {
+        id: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    Shopping {
+        #[serde(rename = "weekStart")]
+        week_start: String,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        offset: usize,
+    },
+    Kitchen {
+        section: String,
+        #[serde(default)]
+        offset: usize,
+    },
+}
+
+pub fn read_for_chat(conn: &Connection, request: &Value) -> Result<Value> {
+    if request["kind"] == "cooking" {
+        return Ok(limit_record(read(conn, request.clone())?));
+    }
+    let lookup: Lookup = serde_json::from_value(request.clone())
+        .map_err(|_| fail("INVALID_TOOL", "读取参数不正确"))?;
+    match lookup {
+        Lookup::Recipe {
+            id,
+            revision_id,
+            step_offset,
+        } => {
+            let mut recipe = db::recipe_for_assistant(conn, &id, revision_id.as_deref())?;
+            if let Some(offset) = step_offset {
+                let rows = recipe["steps"].as_array().unwrap().iter().enumerate().map(
+                    |(i, step)| json!({"number":i+1,"body":step,"title":recipe["stepTitles"][i]}),
+                );
+                return Ok(page(rows, offset));
+            }
+            if recipe.to_string().len() > READ_BUDGET {
+                let fields = recipe.as_object_mut().unwrap();
+                let steps = fields.remove("steps").unwrap();
+                fields.remove("stepTitles");
+                fields.insert("stepCount".into(), json!(steps.as_array().unwrap().len()));
+                fields.insert("nextStepOffset".into(), json!(0));
+            }
+            Ok(limit_record(recipe))
+        }
+        Lookup::Recipes {
+            query,
+            archived,
+            offset,
+        } => {
+            let mut stmt = conn.prepare(
+                "SELECT r.id,v.id,v.name,c.name,v.minutes,v.servings,EXISTS(SELECT 1 FROM favorite_recipes f WHERE f.recipe_id=r.id) FROM recipes r
+                 JOIN recipe_revisions v ON v.id=r.current_revision_id JOIN categories c ON c.id=r.category_id
+                 WHERE r.archived=?1 AND (?2='' OR instr(lower(v.name),lower(?2))>0
+                 OR EXISTS(SELECT 1 FROM recipe_ingredients ri JOIN ingredients i ON i.id=ri.ingredient_id
+                 WHERE ri.revision_id=v.id AND instr(lower(i.name),lower(?2))>0))
+                 ORDER BY r.rowid",
+            )?;
+            let query = db::ingredient_standard::name(query.trim());
+            let rows = stmt.query_map(rusqlite::params![archived, query], |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"revisionId":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,"category":r.get::<_,String>(3)?,"minutes":r.get::<_,i64>(4)?,"servings":r.get::<_,i64>(5)?,"favorite":r.get::<_,bool>(6)?}))
+            })?.collect::<std::result::Result<Vec<_>,_>>()?;
+            Ok(page(rows, offset))
+        }
+        Lookup::Inventory { query, offset } => {
+            let rough = db::measurement::rough(conn)?;
+            let query = db::ingredient_standard::name(query.trim()).to_lowercase();
+            let mut stmt = conn.prepare(
+                "SELECT i.name,c.name FROM ingredients i JOIN categories c ON c.id=i.category_id WHERE i.id=?1",
+            )?;
+            let mut rows = Vec::new();
+            for mut lot in db::inventory_rows(conn)? {
+                let (name, category): (String, String) = stmt
+                    .query_row([lot["ingredientId"].as_str().unwrap()], |r| {
+                        Ok((r.get(0)?, r.get(1)?))
+                    })?;
+                let name = db::ingredient_standard::name(&name);
+                if !name.to_lowercase().contains(&query) {
+                    continue;
+                }
+                lot["name"] = json!(name);
+                lot["category"] = json!(category);
+                if rough || lot["measurement"] == "level" {
+                    lot.as_object_mut().unwrap().remove("quantity");
+                    if lot["level"].is_null() {
+                        lot["level"] = if lot["stockPresent"] == true {
+                            json!(1)
+                        } else {
+                            json!(-1)
+                        };
+                    }
+                }
+                rows.push(lot);
+            }
+            Ok(page(rows, offset))
+        }
+        Lookup::Plans { week_start, offset } => {
+            if !db::valid_date(&week_start) {
+                return Err(fail("INVALID_DATE", "菜单周需使用起始日期 YYYY-MM-DD"));
+            }
+            let mut stmt = conn.prepare(
+                "SELECT p.id,p.day,p.meal,coalesce(v.name,p.custom_title),p.servings,p.version,
+                        v.recipe_id,p.recipe_revision_id,p.cooking_session_id IS NOT NULL
+                 FROM planned_meals p LEFT JOIN recipe_revisions v ON v.id=p.recipe_revision_id
+                 WHERE p.removed=0 AND p.day>=?1 AND p.day<date(?1,'+7 days')
+                 ORDER BY p.day,p.meal,p.sort_order,p.rowid",
+            )?;
+            let rows = stmt.query_map([week_start], |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"day":r.get::<_,String>(1)?,"meal":r.get::<_,String>(2)?,"name":r.get::<_,String>(3)?,"servings":r.get::<_,i64>(4)?,"version":r.get::<_,i64>(5)?,"recipeId":r.get::<_,Option<String>>(6)?,"recipeRevisionId":r.get::<_,Option<String>>(7)?,"completed":r.get::<_,bool>(8)?}))
+            })?.collect::<std::result::Result<Vec<_>,_>>()?;
+            Ok(page(rows, offset))
+        }
+        Lookup::Notes { id, offset } => {
+            let mut stmt = conn.prepare("SELECT id,recipe_revision_id,date,note FROM cooking_notes WHERE recipe_id=?1 ORDER BY rowid DESC")?;
+            let rows = stmt.query_map([&id], |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"recipeId":id,"revisionId":r.get::<_,String>(1)?,"date":r.get::<_,String>(2)?,"note":r.get::<_,String>(3)?}))
+            })?.collect::<std::result::Result<Vec<_>,_>>()?;
+            Ok(page(rows, offset))
+        }
+        Lookup::InventoryHistory { lot_id, offset } => {
+            let rows = db::inventory_events_for_lot(conn, Some(&lot_id))?;
+            Ok(page(rows, offset))
+        }
+        Lookup::History { id, offset } => {
+            let mut stmt = conn.prepare("SELECT id,revision_number,name,created_at FROM recipe_revisions WHERE recipe_id=?1 ORDER BY revision_number DESC")?;
+            let rows = stmt.query_map([&id], |r| {
+                Ok(json!({"id":id,"revisionId":r.get::<_,String>(0)?,"revisionNumber":r.get::<_,i64>(1)?,"name":r.get::<_,String>(2)?,"createdAt":r.get::<_,String>(3)?}))
+            })?.collect::<std::result::Result<Vec<_>,_>>()?;
+            Ok(page(rows, offset))
+        }
+        Lookup::Shopping {
+            week_start,
+            query,
+            offset,
+        } => {
+            let mut shopping = db::shopping::forecast(conn, &week_start)?;
+            let query = db::ingredient_standard::name(query.trim()).to_lowercase();
+            let rows = shopping["items"]
+                .as_array_mut()
+                .unwrap()
+                .drain(..)
+                .filter(|row| {
+                    row["name"]
+                        .as_str()
+                        .is_some_and(|name| name.to_lowercase().contains(&query))
+                });
+            let mut result = page(rows, offset);
+            result["weekStart"] = json!(week_start);
+            Ok(result)
+        }
+        Lookup::Kitchen { section, offset } => {
+            match section.as_str() {
+                "preferences" => {
+                    let p = db::preferences::load(conn)?;
+                    Ok(limit_record(
+                        json!({"defaultServings":p.default_servings,"inventoryMode":p.inventory_mode,"taste":p.taste,"restrictions":p.restrictions,"equipment":p.equipment}),
+                    ))
+                }
+                "seasonings" => Ok(page(
+                    db::seasonings::supplies(conn)?
+                        .as_array_mut()
+                        .unwrap()
+                        .drain(..),
+                    offset,
+                )),
+                "recipe_tags" => Ok(page(
+                    db::recipe_tags::ai_catalog(conn)?
+                        .as_array_mut()
+                        .unwrap()
+                        .drain(..),
+                    offset,
+                )),
+                "ingredient_categories" => {
+                    let mut stmt = conn.prepare("SELECT name FROM categories WHERE kind='ingredient' ORDER BY sort_order,rowid")?;
+                    let rows = stmt
+                        .query_map([], |r| r.get::<_, String>(0))?
+                        .collect::<std::result::Result<Vec<_>, _>>()?;
+                    Ok(page(rows.into_iter().map(|row| json!(row)), offset))
+                }
+                "memo" => {
+                    let memo: String = conn.query_row(
+                        "SELECT value FROM app_settings WHERE key='shopping_memo'",
+                        [],
+                        |r| r.get(0),
+                    )?;
+                    Ok(limit_record(json!({"memo":memo})))
+                }
+                "ingredient_units" => Ok(limit_record(
+                    db::ingredient_standard::default_units().clone(),
+                )),
+                "inspiration" => Ok(limit_record(db::weekly_inspiration::weeks(conn)?)),
+                _ => Err(fail("INVALID_TOOL", "未知的厨房数据类型")),
+            }
+        }
+    }
+}
+
+pub fn push_chat_result(local: &mut Value, request: Value, result: Value) {
+    let results = local["toolResults"].as_array_mut().unwrap();
+    results.push(json!({"request":request,"result":result}));
+    while results.len() > 1
+        && results
+            .iter()
+            .map(|row| row.to_string().len())
+            .sum::<usize>()
+            > 64_000
+    {
+        results.remove(0);
+    }
+}
+
+pub fn limit_record(value: Value) -> Value {
+    if value.to_string().len() <= READ_BUDGET {
+        value
+    } else {
+        json!({"error":{"code":"RECORD_TOO_LARGE","message":"这次读取的内容过长，请缩小范围后再读取。"}})
+    }
+}
+
 fn destructive(c: &Command) -> bool {
     matches!(
         c,
@@ -1075,6 +1416,64 @@ mod tests {
         assert!(lots.iter().all(|lot| lot["level"] == 1 && lot["received"] == yesterday));
         assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子两个"}])).map(|(_, items)| items.len()), None);
         assert_eq!(receipt_items(&json!([{"role":"user","content":"今天入库：芹菜、橙子放冷藏"}])).map(|(_, items)| items.len()), None);
+    }
+
+    #[test]
+    fn large_kitchen_search_and_scoped_reads_share_the_small_chat_index() {
+        let conn = seed();
+        conn.execute("UPDATE app_settings SET value=?1 WHERE key='shopping_memo'", ["无关旧采购备忘".repeat(40000)]).unwrap();
+        assert!(context(&conn, None).unwrap().to_string().len() > 250_000);
+        let mut local = routing_context(&conn, None).unwrap();
+        assert!(local.to_string().len() < 2_000);
+        assert_eq!(local["index"]["recipeNameSample"][0], "库存测试菜");
+        assert!(local["snapshot"]["lots"].is_null());
+        let msgs = json!([{"role":"user","content":"帮我找一下南瓜的菜谱"}]);
+        let search = crate::ai::route_with(msgs, json!([]), local.clone(), |payload| {
+            assert!(payload.to_string().len() < 3_000);
+            assert!(payload["local"]["toolResults"].as_array().unwrap().is_empty());
+            Ok(json!({"action":"search","message":"","query":"南瓜"}))
+        }).unwrap();
+        assert_eq!(search.action, "search");
+
+        let request = json!({"kind":"recipes","query":"鸡蛋"});
+        let lookup = crate::ai::route_with(
+            json!([{"role":"user","content":"看看我保存的鸡蛋菜谱"}]), json!([]), local.clone(),
+            |_| Ok(json!({"action":"read","message":"","read":request})),
+        ).unwrap();
+        assert!(read_for_chat(&conn, &json!({"kind":"inventory","query":"鸡蛋"})).unwrap()["items"].as_array().unwrap().is_empty());
+        let week = local["weekStart"].as_str().unwrap();
+        assert!(read_for_chat(&conn, &json!({"kind":"plans","weekStart":week})).unwrap()["items"].as_array().unwrap().is_empty());
+        assert!(read_for_chat(&conn, &json!({"kind":"shopping","weekStart":week})).unwrap()["items"].is_array());
+        let result = read_for_chat(&conn, &lookup.read.unwrap()).unwrap();
+        let recipe = &result["items"][0];
+        assert_eq!(recipe["name"], "库存测试菜");
+        let full = read_for_chat(&conn, &json!({"kind":"recipe","id":recipe["id"]})).unwrap();
+        assert_eq!(full["steps"][0], "炒熟");
+        assert!(full["media"].is_null());
+        assert!(full["ingredientNames"].as_object().unwrap().values().any(|v| v == "鸡蛋"));
+        push_chat_result(&mut local, request, result);
+        let followup = crate::ai::route_with(json!([]), json!([]), local, |payload| {
+            assert_eq!(payload["local"]["toolResults"][0]["result"]["items"][0]["name"], "库存测试菜");
+            assert!(!payload.to_string().contains("无关旧采购备忘"));
+            Ok(json!({"action":"none","message":"库存测试菜"}))
+        }).unwrap();
+        assert_eq!(followup.message, "库存测试菜");
+    }
+
+    #[test]
+    fn chat_reads_page_rows_and_keep_tool_history_bounded() {
+        let rows = (0..70).map(|i| json!({"id":i,"note":"手记".repeat(100)})).collect::<Vec<_>>();
+        let first = page(rows.clone(), 0);
+        assert_eq!(first["items"].as_array().unwrap().len(), 30);
+        assert_eq!(first["nextOffset"], 30);
+        let second = page(rows, 30);
+        assert_eq!(second["items"][0]["id"], 30);
+        let mut local = json!({"toolResults":[]});
+        for i in 0..8 {
+            push_chat_result(&mut local, json!({"offset":i}), first.clone());
+        }
+        assert!(local.to_string().len() <= 64_100);
+        assert_eq!(local["toolResults"].as_array().unwrap().last().unwrap()["request"]["offset"], 7);
     }
 
     fn seed() -> Connection {
