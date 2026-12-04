@@ -40,7 +40,7 @@ fn target(raw: &str) -> Result<Url> {
     {
         return Ok(url);
     }
-    Url::parse(&crate::recipe_import::canonical_url(raw)?).map_err(|_| error("菜谱链接无效"))
+    Url::parse(&crate::recipe_import::xiachufang_url(raw)?).map_err(|_| error("菜谱链接无效"))
 }
 fn same_page(expected: &Url, actual: &Url) -> bool {
     if !allowed(actual) {
@@ -51,7 +51,7 @@ fn same_page(expected: &Url, actual: &Url) -> bool {
             && expected.query_pairs().find(|(k, _)| k == "keyword")
                 == actual.query_pairs().find(|(k, _)| k == "keyword")
     } else {
-        crate::recipe_import::canonical_url(actual.as_str())
+        crate::recipe_import::xiachufang_url(actual.as_str())
             .ok()
             .as_deref()
             == Some(expected.as_str())

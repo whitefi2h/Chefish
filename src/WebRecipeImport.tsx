@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { readRecipePage } from "./services/siteReader";
+import { readRecipePage, searchRecipePages } from "./services/siteReader";
 import { nativeMode } from "./services/kitchenClient";
 import AISettings from "./AISettings";
 import { useDemo } from "./store";
@@ -8,9 +8,18 @@ import {
   organizeRecipe,
   organizeRecipeFromHtml,
   importRecipeImages,
+  previewWesternRecipe,
+  recipeSites,
+  type Candidate,
+  type RecipeSite,
 } from "./services/aiClient";
 import { errorMessage } from "./services/kitchenClient";
-import { parseRecipeHtml, recipeTextFromHtml } from "./domain/recipeImport";
+import {
+  isXiachufang,
+  parseRecipeHtml,
+  recipeTextFromHtml,
+} from "./domain/recipeImport";
+import RecipeTranslationOption from "./RecipeTranslationOption";
 import type { RecipeDraft } from "./RecipeEditor";
 
 export default function WebRecipeImport({
@@ -39,21 +48,50 @@ export default function WebRecipeImport({
     };
   }, []);
   const [url, setUrl] = useState("");
+  const [source, setSource] = useState<RecipeSite>("giallozafferano");
+  const [query, setQuery] = useState("");
+  const [candidates, setCandidates] = useState<Candidate[]>();
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  async function read(html: string) {
+  async function read(html: string, sourceUrl = url) {
     setLastHtml(html);
+    if (!isXiachufang(sourceUrl)) {
+      const result = await previewWesternRecipe(html, sourceUrl);
+      onPreview(result.draft, result.warnings);
+      setError("");
+      return;
+    }
     const result =
       configured && useAI
-        ? await organizeRecipeFromHtml(html, url, state.recipeCategories)
-        : parseRecipeHtml(html, url);
+        ? await organizeRecipeFromHtml(html, sourceUrl, state.recipeCategories)
+        : parseRecipeHtml(html, sourceUrl);
     if (!(configured && useAI) && nativeMode) {
-      const images = await importRecipeImages(recipeTextFromHtml(html), url);
+      const images = await importRecipeImages(
+        recipeTextFromHtml(html),
+        sourceUrl,
+      );
       if (images.media) result.draft.media = images.media;
       result.warnings.push(...images.warnings);
     }
     onPreview(result.draft, result.warnings);
     setError("");
+  }
+  async function readLink(sourceUrl: string) {
+    onReset();
+    setUrl(sourceUrl);
+    setLastHtml("");
+    setLoading(true);
+    setError("");
+    try {
+      if (!nativeMode)
+        throw new Error("浏览器预览支持本地 HTML；链接读取请使用桌面版。");
+      await read(await readRecipePage(sourceUrl), sourceUrl);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
   }
   return (
     <section className="form-stack">
@@ -76,6 +114,75 @@ export default function WebRecipeImport({
               模型设置
             </button>
           </div>
+          <RecipeTranslationOption configured={configured} disabled={loading} />
+          <section className="form-stack" aria-label="搜索菜谱网站">
+            <div className="form-row">
+              <label>
+                搜索来源
+                <select
+                  value={source}
+                  disabled={searching}
+                  onChange={(e) => {
+                    setSource(e.target.value as RecipeSite);
+                    setCandidates(undefined);
+                  }}
+                >
+                  {Object.entries(recipeSites).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                菜名关键词
+                <input
+                  value={query}
+                  maxLength={80}
+                  disabled={searching}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={searching || loading || !query.trim()}
+              onClick={async () => {
+                setSearching(true);
+                setCandidates(undefined);
+                setError("");
+                try {
+                  setCandidates(
+                    await searchRecipePages(query.trim(), 12, source),
+                  );
+                } catch (e) {
+                  setError(errorMessage(e));
+                } finally {
+                  setSearching(false);
+                }
+              }}
+            >
+              {searching ? "正在搜索…" : "搜索菜谱"}
+            </button>
+            {candidates &&
+              (candidates.length ? (
+                <ul>
+                  {candidates.map((candidate) => (
+                    <li key={candidate.id}>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void readLink(candidate.url)}
+                      >
+                        {candidate.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hint">未找到菜谱，可换个关键词或粘贴链接。</p>
+              ))}
+          </section>
           {settingsOpen && (
             <AISettings
               onSaved={(s) => {
@@ -87,11 +194,11 @@ export default function WebRecipeImport({
         </>
       )}
       <label>
-        下厨房菜谱链接
+        菜谱链接
         <input
           type="url"
           value={url}
-          placeholder="https://www.xiachufang.com/recipe/…/"
+          placeholder="粘贴原始菜谱链接"
           onChange={(e) => {
             setUrl(e.target.value);
             setLastHtml("");
@@ -102,28 +209,7 @@ export default function WebRecipeImport({
       </label>
       <button
         disabled={loading || !url.trim()}
-        onClick={async () => {
-          onReset();
-          setLoading(true);
-          setError("");
-          try {
-            if (!nativeMode)
-              throw new Error(
-                "浏览器预览支持本地 HTML；链接读取请使用桌面版。",
-              );
-            await read(await readRecipePage(url));
-          } catch (e) {
-            setError(
-              e instanceof Error
-                ? e.message
-                : typeof e === "object" && e && "message" in e
-                  ? String(e.message)
-                  : "网页读取失败，可导入本地 HTML",
-            );
-          } finally {
-            setLoading(false);
-          }
-        }}
+        onClick={() => void readLink(url)}
       >
         {loading ? "正在读取…" : "读取链接"}
       </button>

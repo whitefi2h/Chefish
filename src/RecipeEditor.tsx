@@ -720,7 +720,7 @@ export default function RecipeEditor({
                 setError("");
               }}
             >
-              下厨房链接 / HTML
+              菜谱网站 / HTML
             </button>
             <button
               className={method === "json" ? "primary" : ""}

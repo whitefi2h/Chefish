@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseRecipe, type RecipeDraft } from "../RecipeEditor";
 import {
   canonicalRecipeUrl,
+  isXiachufang,
   parseRecipeHtml,
   recipeTextFromHtml,
 } from "../domain/recipeImport";
@@ -16,6 +17,14 @@ export interface AIStatus {
   settings: AISettings;
   configured: Provider[];
 }
+export const recipeSites = {
+  xiachufang: "下厨房",
+  giallozafferano: "GialloZafferano",
+  recipetineats: "RecipeTin Eats",
+  goodfood: "Good Food",
+} as const;
+export type RecipeSite = keyof typeof recipeSites;
+
 export interface Candidate {
   id: string;
   title: string;
@@ -24,7 +33,7 @@ export interface Candidate {
   rating: number | null;
   madeCount: number | null;
   author: string | null;
-  source?: "xiachufang" | "deepseek";
+  source?: RecipeSite | "deepseek";
   siteRank?: number;
   fetchedAt?: number;
   verifiedAt?: number;
@@ -56,6 +65,7 @@ export interface Route {
   action:
     "search" | "import" | "none" | "operate" | "navigate" | "copy_shopping";
   query?: string;
+  source?: RecipeSite;
   candidateId?: string;
   url?: string;
 }
@@ -133,10 +143,89 @@ export async function organizeRecipeFromHtml(
     return result;
   }
 }
+export const canTranslateRecipes = () =>
+  /^zh(?:-|$)/i.test(document.documentElement.lang);
+export const translateRecipesEnabled = () =>
+  canTranslateRecipes() &&
+  localStorage.getItem("chefish:translate-imports") === "true";
+
+export async function translateRecipeDraft(result: {
+  draft: RecipeDraft;
+  warnings: string[];
+}) {
+  const { draft } = result;
+  const subtitle = draft.subtitle ? [draft.subtitle] : [];
+  const textIngredients = draft.textIngredients ?? [];
+  const titles = (draft.stepTitles ?? []).filter(Boolean);
+  const texts = [
+    draft.name,
+    ...subtitle,
+    ...draft.ingredients.map((row) => row.name),
+    ...textIngredients.map((row) => row.name),
+    ...draft.steps,
+    ...titles,
+  ];
+  try {
+    const translated = await invoke<string[]>("kitchen_translate_recipe", {
+      texts,
+    });
+    const numbers = (s: string) =>
+      (s.normalize("NFKC").match(/\d+(?:[./]\d+)?|°\s*[FC]/gi) ?? [])
+        .map((n) => n.replace(/\s/g, "").toUpperCase())
+        .join("|");
+    if (
+      translated.length !== texts.length ||
+      translated.some(
+        (s, index) => !s?.trim() || numbers(s) !== numbers(texts[index]),
+      )
+    )
+      throw new Error("翻译格式或原始数值有变化");
+    let i = 0;
+    return {
+      ...result,
+      draft: parseRecipe(
+        JSON.stringify({
+          ...draft,
+          name: translated[i++],
+          subtitle: subtitle.length ? translated[i++] : draft.subtitle,
+          ingredients: draft.ingredients.map((row) => ({
+            ...row,
+            name: translated[i++],
+          })),
+          textIngredients: textIngredients.map((row) => ({
+            ...row,
+            name: translated[i++],
+          })),
+          steps: draft.steps.map(() => translated[i++]),
+          stepTitles: draft.stepTitles?.map((title) =>
+            title ? translated[i++] : "",
+          ),
+        }),
+      ),
+    };
+  } catch {
+    return {
+      ...result,
+      warnings: [
+        ...result.warnings,
+        "中文翻译未完成，已保留原文，请核对后导入。",
+      ],
+    };
+  }
+}
+
+export const previewWesternRecipe = (html: string, url: string) => {
+  const result = parseRecipeHtml(html, url);
+  return translateRecipesEnabled()
+    ? translateRecipeDraft(result)
+    : Promise.resolve(result);
+};
+
 export async function importRecipeImages(
   content: string,
   url?: string,
 ): Promise<{ media?: import("../model").RecipeMedia; warnings: string[] }> {
+  if (url && !isXiachufang(url)) return { warnings: [] };
   try {
     const result = await invoke<{
       media?: import("../model").RecipeMedia;

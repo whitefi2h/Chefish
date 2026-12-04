@@ -15,12 +15,16 @@ import {
 } from "lucide-react";
 import { Modal } from "./components";
 import { useDemo } from "./store";
+import RecipeTranslationOption from "./RecipeTranslationOption";
 import RecipeEditor, { type RecipeDraft } from "./RecipeEditor";
-import { recipeTextFromHtml } from "./domain/recipeImport";
+import { isXiachufang, recipeTextFromHtml } from "./domain/recipeImport";
 import {
   aiStatus,
   organizeRecipe,
   organizeRecipeFromHtml,
+  previewWesternRecipe,
+  recipeSites,
+  type RecipeSite,
   selectedUrl,
   type Candidate,
   type AssistantProposal,
@@ -132,6 +136,7 @@ export default function KitchenAssistant({
   const saveQueue = useRef(Promise.resolve());
   const [lastQuery, setLastQuery] = useState("");
   const [lastLimit, setLastLimit] = useState(3);
+  const [lastSource, setLastSource] = useState<RecipeSite>();
   const searchPool = useRef<Candidate[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -144,6 +149,7 @@ export default function KitchenAssistant({
       pasted: string;
       lastQuery?: string;
       lastLimit?: number;
+      lastSource?: RecipeSite;
       proposal?: AssistantProposal | null;
     }>("kitchen_ai_history", { conversationId: conversationId ?? null })
       .then((h) => {
@@ -183,6 +189,7 @@ export default function KitchenAssistant({
         setPasted(h.pasted ?? "");
         setLastQuery(h.lastQuery ?? "");
         setLastLimit(h.lastLimit ?? 3);
+        setLastSource(h.lastSource);
         setProposal(h.proposal ?? null);
         setHistoryReady(true);
         setHistoryError("");
@@ -204,6 +211,7 @@ export default function KitchenAssistant({
       pasted,
       lastQuery,
       lastLimit,
+      lastSource,
       proposal,
     };
     saveQueue.current = saveQueue.current
@@ -226,6 +234,7 @@ export default function KitchenAssistant({
     pasted,
     lastQuery,
     lastLimit,
+    lastSource,
     proposal,
   ]);
   useEffect(() => {
@@ -347,12 +356,18 @@ export default function KitchenAssistant({
       );
     }
   }
-  async function runSearch(query: string, limit = 3) {
+  async function runSearch(query: string, limit = 3, source?: RecipeSite) {
     searchPool.current = [];
     setLastQuery(query);
     setLastLimit(limit);
-    setStage("正在搜索下厨房，暂时失败时会自动重试…");
-    const found = await searchRecipePages(query, 50);
+    setLastSource(source);
+    const western = source && source !== "xiachufang";
+    setStage(
+      western
+        ? `正在搜索 ${recipeSites[source]}…`
+        : "正在搜索下厨房，暂时失败时会自动重试…",
+    );
+    const found = await searchRecipePages(query, 50, source);
     searchPool.current = found.map((r) =>
       r.source === "xiachufang" ? { ...r, verification: "site" } : r,
     );
@@ -369,15 +384,19 @@ export default function KitchenAssistant({
       {
         role: "assistant",
         candidates: rows,
-        content: rows.length
-          ? rows[0]?.source === "xiachufang"
-            ? `找到 ${rows.length} 个候选，来自下厨房站内搜索，按当前结果页的做过人数排序。已读取站内作者、评分和做过人数；整理时读取正文。可说“整理第二个”。`
-            : `下厨房站内搜索暂未取得结果，已改用网页搜索找到 ${rows.length} 个候选。这批结果不是站内人气排名，正在自动核验。`
-          : "站内与网页搜索均已重试，仍未取得可用菜谱链接。可重试搜索、换个菜名，或提供链接。",
+        content: western
+          ? rows.length
+            ? `找到 ${rows.length} 个候选，来自 ${recipeSites[source]}。选择菜谱后读取正文。`
+            : `${recipeSites[source]} 暂未找到相关菜谱。`
+          : rows.length
+            ? rows[0]?.source === "xiachufang"
+              ? `找到 ${rows.length} 个候选，来自下厨房站内搜索，按当前结果页的做过人数排序。已读取站内作者、评分和做过人数；整理时读取正文。可说“整理第二个”。`
+              : `下厨房站内搜索暂未取得结果，已改用网页搜索找到 ${rows.length} 个候选。这批结果不是站内人气排名，正在自动核验。`
+            : "站内与网页搜索均已重试，仍未取得可用菜谱链接。可重试搜索、换个菜名，或提供链接。",
       },
     ]);
     // Site cards already contain first-party metadata. Only external snippets need detail verification.
-    if (rows[0]?.source !== "xiachufang") {
+    if (!western && rows[0]?.source !== "xiachufang") {
       setStage("正在逐项核验网页搜索结果，限流时会暂停…");
       for (const row of rows) {
         if (!(await verifyCandidate(row))) break;
@@ -408,11 +427,9 @@ export default function KitchenAssistant({
     setStage("整理食材、步骤与图片…");
     const content = recipeTextFromHtml(html);
     setPasted(content);
-    const result = await organizeRecipeFromHtml(
-      html,
-      url,
-      state.recipeCategories,
-    );
+    const result = isXiachufang(url)
+      ? await organizeRecipeFromHtml(html, url, state.recipeCategories)
+      : await previewWesternRecipe(html, url);
     setWarnings(result.warnings);
     setDraft(result.draft);
   }
@@ -504,6 +521,7 @@ export default function KitchenAssistant({
         await runSearch(
           route.query ?? "",
           requestedSearchCount(next.at(-1)?.content ?? "", route.limit),
+          route.source,
         );
       } else if (route.action === "operate") {
         if (!route.proposal)
@@ -1050,9 +1068,11 @@ export default function KitchenAssistant({
         {lastQuery && (
           <div className="assistant-search-tools">
             <span className="hint">
-              {candidates[0]?.source === "xiachufang"
-                ? "下厨房站内搜索 · 当前页按做过人数排序"
-                : "网页搜索回退 · 非站内人气排名"}
+              {lastSource && lastSource !== "xiachufang"
+                ? recipeSites[lastSource]
+                : candidates[0]?.source === "xiachufang"
+                  ? "下厨房站内搜索 · 当前页按做过人数排序"
+                  : "网页搜索回退 · 非站内人气排名"}
             </span>
             <button
               disabled={busy || !historyReady}
@@ -1060,7 +1080,7 @@ export default function KitchenAssistant({
                 setBusy(true);
                 setError("");
                 try {
-                  await runSearch(lastQuery, lastLimit);
+                  await runSearch(lastQuery, lastLimit, lastSource);
                 } catch (e) {
                   setError(errorMessage(e));
                 } finally {
@@ -1249,6 +1269,7 @@ export default function KitchenAssistant({
               <i className={configured ? "connected" : ""} />
               {configured ? "厨房助手" : "模型未配置"}
             </span>
+            <RecipeTranslationOption configured={configured} disabled={busy} />
             <button
               className="primary assistant-send"
               aria-label="发送"

@@ -3,22 +3,45 @@ import type { RecipeDraft } from "../RecipeEditor";
 
 export function canonicalRecipeUrl(value: string): string {
   const url = new URL(value.trim());
+  const path = url.pathname.replace(/\/+$/, "");
   if (
-    url.protocol !== "https:" ||
-    ![
-      "www.xiachufang.com",
-      "m.xiachufang.com",
-      "xiachufang.com",
-      "hanwuji.xiachufang.com",
-    ].includes(url.hostname) ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !/^\/recipe\/\d{1,20}\/?$/.test(url.pathname)
-  )
-    throw new Error("请填写完整的下厨房菜谱链接（https）");
-  return `https://www.xiachufang.com${url.pathname.replace(/\/$/, "")}/`;
+    url.protocol === "https:" &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    path.length <= 240
+  ) {
+    const host = url.hostname;
+    if (
+      [
+        "www.xiachufang.com",
+        "m.xiachufang.com",
+        "xiachufang.com",
+        "hanwuji.xiachufang.com",
+      ].includes(host) &&
+      /^\/recipe\/\d{1,20}$/.test(path)
+    )
+      return `https://www.xiachufang.com${path}/`;
+    if (
+      host === "www.recipetineats.com" &&
+      /^\/[a-z0-9-]+-[a-z0-9-]+$/i.test(path)
+    )
+      return `https://${host}${path}/`;
+    if (
+      (host === "www.bbcgoodfood.com" &&
+        /^\/recipes\/[a-z0-9-]+$/i.test(path)) ||
+      (host === "www.giallozafferano.com" &&
+        /^\/recipes\/[a-z0-9-]+\.html$/i.test(path)) ||
+      (host === "ricette.giallozafferano.it" &&
+        /^\/[a-z0-9-]+\.html$/i.test(path))
+    )
+      return `https://${host}${path}`;
+  }
+  throw new Error("请填写受支持的 HTTPS 菜谱链接");
 }
+
+export const isXiachufang = (url: string) =>
+  canonicalRecipeUrl(url).startsWith("https://www.xiachufang.com/");
 
 type Node = Record<string, unknown>;
 function object(v: unknown): v is Node {
@@ -104,7 +127,9 @@ export function parseRecipeHtml(
             `${row.querySelector(".name")?.textContent?.trim() ?? ""} ${row.querySelector(".unit")?.textContent?.trim() ?? ""}`.trim(),
           )
           .filter(Boolean);
-  const steps = sourceSteps(root, data);
+  const steps = isXiachufang(url)
+    ? sourceSteps(root, data)
+    : instructions(data?.recipeInstructions).filter((step) => step.body);
   if (!name || !steps.length)
     throw new Error(
       "未找到菜谱正文，请选择菜谱页面保存的 HTML，或使用 JSON / 手动创建",
@@ -125,6 +150,24 @@ export function parseRecipeHtml(
             /^(.+?)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(千克|公斤|kg|克|g|毫升|ml|升|L|斤|个|片|盒)$/i,
           );
     if (!match) {
+      if (!isXiachufang(url)) {
+        const western = line
+          .trim()
+          .match(
+            /^([\d½⅓⅔¼¾⅛⅜⅝⅞][\d .,/–½⅓⅔¼¾⅛⅜⅝⅞-]*)\s*(cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lb|pounds?|cloves?)?\s+(\S.*)$/i,
+          );
+        textIngredients.push(
+          western
+            ? {
+                name: western[3].replace(/^of\s+/i, ""),
+                amountText: [western[1].trim(), western[2]]
+                  .filter(Boolean)
+                  .join(" "),
+              }
+            : { name: line, amountText: "见原文" },
+        );
+        continue;
+      }
       const prefix = line
         .trim()
         .match(
@@ -179,7 +222,31 @@ export function parseRecipeHtml(
     : 0;
   const yieldText = String(data?.recipeYield ?? "");
   const yieldMatch = yieldText.match(/^\s*(\d+)\s*(?:人份?|份)?\s*$/);
-  const servings = yieldMatch ? Number(yieldMatch[1]) : 0;
+  const westernYield = !isXiachufang(url)
+    ? (Array.isArray(data?.recipeYield)
+        ? data.recipeYield
+        : [data?.recipeYield]
+      )
+        .map(
+          (v) =>
+            String(v ?? "").match(
+              /^\s*(?:serves\s+)?(\d+)(?:\s*[-–]\s*\d+|\s*(?:servings?|people)\b.*)?\s*$/i,
+            ) ?? String(v ?? "").match(/^\s*serves\s+(\d+)\b/i),
+        )
+        .find(Boolean)
+    : null;
+  const servings = yieldMatch
+    ? Number(yieldMatch[1])
+    : westernYield
+      ? Number(westernYield[1])
+      : 0;
+  const originalYield =
+    !isXiachufang(url) && yieldText && yieldText !== String(servings)
+      ? `原始份量：${yieldText.replaceAll(",", " / ")}`
+      : "";
+  if (originalYield) warnings.push(`${originalYield}。预览可调整人数。`);
+  const description =
+    typeof data?.description === "string" ? data.description : text(".desc");
   if (!minutes || minutes > 1440)
     warnings.push("未识别用时，暂填 20 分钟，请按需修改。");
   if (!servings || servings > 12)
@@ -191,10 +258,7 @@ export function parseRecipeHtml(
       category: "未分类",
       minutes: minutes > 0 && minutes <= 1440 ? minutes : 20,
       servings: servings > 0 && servings <= 12 ? servings : 2,
-      subtitle:
-        typeof data?.description === "string"
-          ? data.description
-          : text(".desc"),
+      subtitle: [description, originalYield].filter(Boolean).join("\n"),
       seasoning: "",
       textIngredients,
       ingredients,

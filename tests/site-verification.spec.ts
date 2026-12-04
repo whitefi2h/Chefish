@@ -43,9 +43,9 @@ async function setup(page: import("@playwright/test").Page, challenge = false) {
     .getByRole("button", { name: "我的菜谱" })
     .click();
   await page.getByRole("button", { name: "导入菜谱", exact: true }).click();
-  await page.getByRole("button", { name: "下厨房链接 / HTML" }).click();
+  await page.getByRole("button", { name: "菜谱网站 / HTML" }).click();
   await page
-    .getByLabel("下厨房菜谱链接")
+    .getByLabel("菜谱链接")
     .fill("https://www.xiachufang.com/recipe/107076587/");
   await page.getByRole("button", { name: "读取链接", exact: true }).click();
 }

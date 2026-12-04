@@ -31,8 +31,8 @@ async function openImport(page: import("@playwright/test").Page) {
     .getByRole("button", { name: "我的菜谱" })
     .click();
   await page.getByRole("button", { name: "导入菜谱", exact: true }).click();
-  await page.getByRole("button", { name: "下厨房链接 / HTML" }).click();
-  await page.getByLabel("下厨房菜谱链接").fill(url);
+  await page.getByRole("button", { name: "菜谱网站 / HTML" }).click();
+  await page.getByLabel("菜谱链接").fill(url);
 }
 async function loadHtml(page: import("@playwright/test").Page, value = html) {
   await page.getByLabel("或选择本地 HTML").setInputFiles({
@@ -310,4 +310,92 @@ test("visible steps and their original images survive a flattened source and mod
     { url: "https://i2.chuimg.com/1.jpg", sourceStep: 1 },
     { url: "https://i2.chuimg.com/3.jpg", sourceStep: 3 },
   ]);
+});
+
+test("western search opens editable originals and optionally translates without changing units", async ({
+  page,
+}) => {
+  const sourceUrl =
+    "https://www.giallozafferano.com/recipes/Traditional-carbonara.html";
+  const source = {
+    "@type": "Recipe",
+    name: "Carbonara",
+    author: { name: "Test Kitchen" },
+    recipeYield: ["4 servings"],
+    totalTime: "PT25M",
+    recipeIngredient: ["1 1/2 cups flour", "100 g pasta"],
+    recipeInstructions: [{ "@type": "HowToStep", text: "Cook for 8 minutes." }],
+  };
+  await page.addInitScript(
+    ({ state, source, sourceUrl }) => {
+      Object.assign(window, {
+        isTauri: true,
+        translationCalls: 0,
+        __TAURI_INTERNALS__: {
+          invoke: async (name: string, args: Record<string, unknown>) => {
+            if (name === "kitchen_bootstrap") return state;
+            if (name === "kitchen_ai_settings")
+              return {
+                settings: { provider: "deepseek" },
+                configured: ["deepseek"],
+              };
+            if (name === "kitchen_ai_search") {
+              if (
+                args.source !== "giallozafferano" ||
+                args.query !== "carbonara"
+              )
+                throw new Error("unexpected search parameters");
+              return [
+                {
+                  id: sourceUrl,
+                  url: sourceUrl,
+                  title: "Carbonara",
+                  source: "giallozafferano",
+                },
+              ];
+            }
+            if (name === "kitchen_import_url")
+              return (
+                '<script type="application/ld+json">' +
+                JSON.stringify(source) +
+                "</script>"
+              );
+            if (name === "kitchen_translate_recipe") {
+              const w = window as unknown as { translationCalls: number };
+              w.translationCalls++;
+              const words: Record<string, string> = {
+                Carbonara: "卡邦尼意面",
+                flour: "面粉",
+                pasta: "意面",
+                "Cook for 8 minutes.": "煮 8 分钟。",
+              };
+              return (args.texts as string[]).map(
+                (text) => words[text] ?? text,
+              );
+            }
+            throw new Error("unexpected command " + name);
+          },
+        },
+      });
+    },
+    { state: initialState(), source, sourceUrl },
+  );
+  await openImport(page);
+  await page.getByLabel("菜名关键词").fill("carbonara");
+  await page.getByRole("button", { name: "搜索菜谱", exact: true }).click();
+  await page.getByRole("button", { name: "Carbonara", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Carbonara" })).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { translationCalls: number }).translationCalls,
+    ),
+  ).toBe(0);
+  await page.getByLabel("外站菜谱自动翻译为中文").check();
+  await page.getByRole("button", { name: "读取链接", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "卡邦尼意面" })).toBeVisible();
+  await page.getByRole("button", { name: "编辑后导入" }).click();
+  await expect(page.getByLabel("原作者")).toHaveValue("Test Kitchen");
+  await expect(page.getByLabel("步骤1做法")).toHaveValue("煮 8 分钟。");
+  await expect(page.getByLabel("食材2用量")).toHaveValue("1 1/2 cups");
 });

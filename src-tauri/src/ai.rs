@@ -225,6 +225,8 @@ pub struct Route {
     #[serde(default)]
     pub query: Option<String>,
     #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
     pub candidate_id: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
@@ -357,7 +359,7 @@ fn search_rows(result: &Value) -> Result<Value> {
         let Some(raw) = row["url"].as_str() else {
             continue;
         };
-        let Ok(url) = crate::recipe_import::canonical_url(raw) else {
+        let Ok(url) = crate::recipe_import::xiachufang_url(raw) else {
             continue;
         };
         if !urls.insert(url.clone()) {

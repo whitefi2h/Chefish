@@ -580,7 +580,7 @@ fn recommendations(app: &tauri::AppHandle, manual: bool) -> Result<()> {
         for mut candidate in found.as_array().cloned().unwrap_or_default() {
             let Some(url) = candidate["url"]
                 .as_str()
-                .and_then(|s| crate::recipe_import::canonical_url(s).ok())
+                .and_then(|s| crate::recipe_import::xiachufang_url(s).ok())
             else {
                 continue;
             };

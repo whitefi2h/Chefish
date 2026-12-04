@@ -310,9 +310,9 @@ test("web importer falls back to source preview and keeps the model toggle inlin
     .getByRole("button", { name: "我的菜谱" })
     .click();
   await page.getByRole("button", { name: "导入菜谱", exact: true }).click();
-  await page.getByRole("button", { name: "下厨房链接 / HTML" }).click();
+  await page.getByRole("button", { name: "菜谱网站 / HTML" }).click();
   await page
-    .getByLabel("下厨房菜谱链接")
+    .getByLabel("菜谱链接")
     .fill("https://www.xiachufang.com/recipe/123451/");
   await page.getByRole("button", { name: "读取链接", exact: true }).click();
   await expect(
@@ -340,7 +340,7 @@ test("web importer falls back to source preview and keeps the model toggle inlin
   await page.screenshot({
     path: "docs/screenshots/import-fallback/preview.png",
   });
-  await expect(page.getByLabel("下厨房菜谱链接")).toHaveValue(
+  await expect(page.getByLabel("菜谱链接")).toHaveValue(
     "https://www.xiachufang.com/recipe/123451/",
   );
 });

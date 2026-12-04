@@ -60,6 +60,73 @@ pub fn search(query: &str) -> Result<Value> {
     let html = String::from_utf8(bytes).map_err(|_| fail("站内搜索编码无法识别"))?;
     parse(&html)
 }
+pub fn search_western(source: &str, query: &str) -> Result<Value> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() > 80 {
+        return Err(fail("请输入不超过 80 字的菜名"));
+    }
+    let source_url = match source {
+        "goodfood" => "https://www.bbcgoodfood.com/search",
+        "recipetineats" => "https://www.recipetineats.com/",
+        "giallozafferano" => "https://www.giallozafferano.com/recipes-search/",
+        _ => return Err(fail("不支持这个菜谱来源")),
+    };
+    let query = if query.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)) {
+        let result = crate::ai::completion(
+            "把用户给出的菜名翻成简洁英文菜谱搜索词。仅返回 JSON {query:string}。不添加解释，保留主要食材。",
+            json!({"text":query}),
+        ).map_err(|_| fail("中文关键词需要模型转换，请配置模型，或直接输入英文菜名"))?;
+        result["query"].as_str().filter(|s| !s.trim().is_empty() && s.chars().count() <= 80)
+            .ok_or_else(|| fail("未能生成搜索词，请试试英文菜名"))?.trim().to_owned()
+    } else {
+        query.to_owned()
+    };
+    let mut url = Url::parse(source_url).unwrap();
+    match source {
+        "goodfood" => { url.query_pairs_mut().append_pair("q", &query); }
+        "recipetineats" => { url.query_pairs_mut().append_pair("s", &query); }
+        _ => { url.path_segments_mut().unwrap().pop_if_empty().push(&query.replace(' ', "+")).push(""); }
+    }
+    let client = Client::builder().redirect(Policy::none())
+        .connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(20))
+        .user_agent("Chefish/0.1 recipe-import").build()
+        .map_err(|_| fail("无法建立站内搜索连接"))?;
+    let response = client.get(url.clone()).send()
+        .map_err(|_| fail("菜谱网站暂时无法连接"))?;
+    if !response.status().is_success() {
+        return Err(fail("菜谱网站暂未提供搜索结果，请稍后重试或粘贴菜谱链接"));
+    }
+    let mut bytes = Vec::new();
+    response.take(2_000_001).read_to_end(&mut bytes)
+        .map_err(|_| fail("搜索页面读取未完成"))?;
+    if bytes.len() > 2_000_000 { return Err(fail("搜索页面过大")); }
+    let html = String::from_utf8(bytes).map_err(|_| fail("搜索页面编码无法识别"))?;
+    Ok(parse_western(&html, &url, source))
+}
+
+fn parse_western(html: &str, base: &Url, source: &str) -> Value {
+    let root = Html::parse_document(html);
+    let links = Selector::parse(match source {
+        "goodfood" => ".search-result--list .card__content a[href]",
+        "giallozafferano" => "article .gz-title a[href]",
+        _ => "main .entry-title-link[href]",
+    }).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    for link in root.select(&links) {
+        let Ok(candidate) = base.join(link.value().attr("href").unwrap()) else { continue; };
+        if candidate.host_str() != base.host_str() { continue; }
+        let Ok(url) = crate::recipe_import::canonical_url(candidate.as_str()) else { continue; };
+        let title = link.text().collect::<Vec<_>>().join(" ");
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let title = title.trim();
+        if title.is_empty() || title.chars().count() > 160 || !seen.insert(url.clone()) { continue; }
+        rows.push(json!({"id":url,"url":url,"title":title,"snippet":"","rating":null,"madeCount":null,"author":null,"source":source}));
+        if rows.len() == 50 { break; }
+    }
+    json!(rows)
+}
+
 pub(crate) fn parse(html: &str) -> Result<Value> {
     let root = Html::parse_document(html);
     let select = |s: &str| Selector::parse(s).unwrap();
@@ -82,7 +149,7 @@ pub(crate) fn parse(html: &str) -> Result<Value> {
         let Ok(absolute) = Url::parse("https://www.xiachufang.com").unwrap().join(raw) else {
             continue;
         };
-        let Ok(url) = crate::recipe_import::canonical_url(absolute.as_str()) else {
+        let Ok(url) = crate::recipe_import::xiachufang_url(absolute.as_str()) else {
             continue;
         };
         if !seen.insert(url.clone()) {
@@ -163,5 +230,44 @@ mod tests {
         let result = search("鸡翅").unwrap();
         assert!(!result.as_array().unwrap().is_empty());
         println!("{}", result);
+    }
+}
+
+
+#[cfg(test)]
+mod western_tests {
+    use super::*;
+
+    #[test]
+    fn western_candidates_only_link_to_recipes_on_the_selected_site() {
+        let base = Url::parse("https://www.bbcgoodfood.com/search?q=pasta").unwrap();
+        let html = r#"<main class="search-result--list"><div class="card__content">
+            <a href="/recipes/macaroni-cheese">Macaroni cheese</a>
+            <a href="/recipes/macaroni-cheese?ref=2">Macaroni cheese again</a>
+            <a href="/recipes/collection/pasta-recipes">Collection</a>
+            <a href="https://example.org/recipes/pasta">External</a>
+        </div></main>"#;
+        let rows = parse_western(html, &base, "goodfood");
+        assert_eq!(rows.as_array().unwrap().len(), 1);
+        assert_eq!(rows[0]["title"], "Macaroni cheese");
+        assert_eq!(rows[0]["source"], "goodfood");
+        assert!(rows[0]["rating"].is_null());
+    }
+
+    #[test]
+    #[ignore = "single public search and recipe page per site"]
+    fn live_western_search_and_import() {
+        for (source, query) in [
+            ("giallozafferano", "carbonara"),
+            ("recipetineats", "bolognese"),
+            ("goodfood", "macaroni cheese"),
+        ] {
+            let result = search_western(source, query).unwrap();
+            let rows = result.as_array().unwrap();
+            let first = rows.first().unwrap_or_else(|| panic!("no candidates from {source}"));
+            let url = first["url"].as_str().unwrap();
+            crate::recipe_import::fetch(url).unwrap_or_else(|e| panic!("{source} {url}: {:?}", e));
+            println!("{source}: {} candidates; read {url}", rows.len());
+        }
     }
 }

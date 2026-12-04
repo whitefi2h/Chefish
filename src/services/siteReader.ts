@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirmAction } from "./dialogs";
-import { canonicalRecipeUrl } from "../domain/recipeImport";
-import type { Candidate } from "./aiClient";
+import { canonicalRecipeUrl, isXiachufang } from "../domain/recipeImport";
+import type { Candidate, RecipeSite } from "./aiClient";
 const hasCode = (error: unknown, code: string) =>
   !!error &&
   typeof error === "object" &&
@@ -57,12 +57,20 @@ async function read<T>(
   }
 }
 export const readRecipePage = (url: string) =>
-  read(
-    () => invoke<string>("kitchen_import_url", { url }),
-    canonicalRecipeUrl(url),
-    "recipe",
-  );
-export function searchRecipePages(query: string, limit: number) {
+  !isXiachufang(url)
+    ? invoke<string>("kitchen_import_url", { url: canonicalRecipeUrl(url) })
+    : read(
+        () => invoke<string>("kitchen_import_url", { url }),
+        canonicalRecipeUrl(url),
+        "recipe",
+      );
+export function searchRecipePages(
+  query: string,
+  limit: number,
+  source?: RecipeSite,
+) {
+  if (source && source !== "xiachufang")
+    return invoke<Candidate[]>("kitchen_ai_search", { query, limit, source });
   const url = `https://www.xiachufang.com/search/?keyword=${encodeURIComponent(query)}&cat=1001`;
   return read(
     () => invoke<Candidate[]>("kitchen_ai_search", { query, limit }),

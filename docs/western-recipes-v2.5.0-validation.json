@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-04",
+  "version": "2.5.0",
+  "schema": 19,
+  "changes": [
+    "Adds three public recipe-site search connectors and link/HTML import with source validation.",
+    "Adds opt-in model translation for the Chinese UI, with original preview fallback and original quantities/source.",
+    "Reuses editor confirmation and source duplicate protection."
+  ],
+  "checks": {
+    "rust": {
+      "ignored": 15,
+      "passed": 202,
+      "log": "review/western-rust-final.log"
+    },
+    "unit": {
+      "skipped": 15,
+      "passed": 51
+    },
+    "browser": {
+      "log": "review/western-ui-verified.log",
+      "passed": 30
+    },
+    "publicSites": {
+      "log": "review/western-live-final.log",
+      "passed": 3
+    },
+    "lint": true,
+    "typecheck": true,
+    "build": {
+      "log": "review/western-release-final.log",
+      "assets": [
+        {
+          "path": "src-tauri/target/release/chefish.exe",
+          "bytes": 60695040
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.5.0_x64-setup.exe",
+          "bytes": 42093947
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/Chefish_2.5.0_x64-setup.exe.sig",
+          "bytes": 436
+        },
+        {
+          "path": "src-tauri/target/release/bundle/nsis/latest.json",
+          "bytes": 872
+        }
+      ],
+      "passed": true,
+      "manifestVersionAndSignatureMatch": true,
+      "signedInstaller": true
+    }
+  },
+  "personalKitchenAccessed": false,
+  "limitations": [
+    "Translation UI validation used a mocked completion. Western imports preserve a source link and recipe text; third-party images are not copied."
+  ]
+}

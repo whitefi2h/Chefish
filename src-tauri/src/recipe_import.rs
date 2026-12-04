@@ -8,7 +8,7 @@ fn failure(code: &str, message: &str) -> ApiError {
         message: message.into(),
     }
 }
-pub fn canonical_url(value: &str) -> Result<String> {
+pub fn xiachufang_url(value: &str) -> Result<String> {
     let u = Url::parse(value.trim())
         .map_err(|_| failure("INVALID_URL", "请粘贴完整的下厨房菜谱链接"))?;
     let parts: Vec<_> = u.path().trim_matches('/').split('/').collect();
@@ -36,8 +36,44 @@ pub fn canonical_url(value: &str) -> Result<String> {
     }
     Ok(format!("https://www.xiachufang.com/recipe/{}/", parts[1]))
 }
+pub fn canonical_url(value: &str) -> Result<String> {
+    if let Ok(url) = xiachufang_url(value) {
+        return Ok(url);
+    }
+    let invalid = || failure("INVALID_URL", "请填写受支持的 HTTPS 菜谱链接");
+    let mut url = Url::parse(value.trim()).map_err(|_| invalid())?;
+    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty()
+        || url.password().is_some() || url.path().len() > 240
+    {
+        return Err(invalid());
+    }
+    let path = url.path().trim_end_matches('/');
+    let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
+    let slug = |v: &str| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    match (url.host_str(), parts.as_slice()) {
+        (Some("www.recipetineats.com"), [name]) if name.contains('-') && slug(name) => {}
+        (Some("www.bbcgoodfood.com"), ["recipes", name]) if slug(name) => {}
+        (Some("www.giallozafferano.com"), ["recipes", name]) |
+        (Some("ricette.giallozafferano.it"), [name])
+            if name.strip_suffix(".html").is_some_and(slug) => {}
+        _ => return Err(invalid()),
+    }
+    let path = if path.ends_with(".html") || url.host_str() == Some("www.bbcgoodfood.com") {
+        path.to_owned()
+    } else {
+        format!("{path}/")
+    };
+    url.set_path(&path);
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.to_string())
+}
+
 pub fn fetch(value: &str) -> Result<String> {
-    crate::site_access::check()?;
+    let xiachufang = xiachufang_url(value).is_ok();
+    if xiachufang {
+        crate::site_access::check()?;
+    }
     let url = canonical_url(value)?;
     let client = Client::builder()
         .timeout(Duration::from_secs(20))
@@ -52,7 +88,7 @@ pub fn fetch(value: &str) -> Result<String> {
             "网页暂时无法读取，请稍后重试，或导入本地 HTML",
         )
     })?;
-    if crate::site_access::is_limited(response.status()) {
+    if xiachufang && crate::site_access::is_limited(response.status()) {
         return Err(crate::site_access::rate_limited(
             response
                 .headers()
@@ -60,7 +96,7 @@ pub fn fetch(value: &str) -> Result<String> {
                 .and_then(|v| v.to_str().ok()),
         ));
     }
-    if response.status().is_redirection() || response.status()==reqwest::StatusCode::FORBIDDEN {
+    if xiachufang && (response.status().is_redirection() || response.status()==reqwest::StatusCode::FORBIDDEN) {
         return Err(crate::site_access::verification_required());
     }
     if !response.status().is_success() {
@@ -94,7 +130,9 @@ pub fn fetch(value: &str) -> Result<String> {
             "网页不是 UTF-8 编码，请使用 UTF-8 HTML 文件",
         )
     })?;
-    validate_document(&html)?;
+    validate_document(&html).map_err(|err| {
+        if xiachufang { err } else { failure("SITE_CONTENT", "网页未提供可读取的菜谱正文") }
+    })?;
     Ok(html)
 }
 pub(crate) fn validate_document(html: &str) -> Result<()> {
@@ -139,6 +177,23 @@ pub(crate) fn validate_document(html: &str) -> Result<()> {
 #[cfg(test)]
 mod response_tests {
     use super::*;
+    #[test]
+    fn external_recipe_urls_are_normalized_and_confined_to_recipe_paths() {
+        assert_eq!(
+            canonical_url("https://www.bbcgoodfood.com/recipes/macaroni-cheese?ref=1#step").unwrap(),
+            "https://www.bbcgoodfood.com/recipes/macaroni-cheese"
+        );
+        assert_eq!(
+            canonical_url("https://www.recipetineats.com/spaghetti-bolognese").unwrap(),
+            "https://www.recipetineats.com/spaghetti-bolognese/"
+        );
+        assert!(canonical_url("https://www.giallozafferano.com/recipes/Traditional-carbonara.html").is_ok());
+        assert!(canonical_url("https://ricette.giallozafferano.it/Spaghetti-alla-Carbonara.html").is_ok());
+        assert!(canonical_url("https://www.bbcgoodfood.com/recipes/collection/pasta").is_err());
+        assert!(canonical_url("https://www.bbcgoodfood.com.example.org/recipes/pasta").is_err());
+        assert!(xiachufang_url("https://www.bbcgoodfood.com/recipes/pasta").is_err());
+    }
+
     #[test]
     fn refuses_garbled_or_challenge_responses_before_ai() {
         for html in [
