@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-04",
+  "version": "2.5.0",
+  "status": "published",
+  "validation": "western-recipes-v2.5.0-validation.json",
+  "latestStable": true,
+  "buildPassed": true,
+  "signedInstaller": true,
+  "manifestVersionAndSignatureMatch": true,
+  "publicUpdaterManifestVerified": true,
+  "releaseUrl": "https://github.com/whitefi2h/Chefish/releases/tag/v2.5.0",
+  "assets": [
+    {
+      "name": "chefish.exe",
+      "bytes": 60695040,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.5.0/chefish.exe"
+    },
+    {
+      "name": "Chefish_2.5.0_x64-setup.exe",
+      "bytes": 42093947,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.5.0/Chefish_2.5.0_x64-setup.exe"
+    },
+    {
+      "name": "Chefish_2.5.0_x64-setup.exe.sig",
+      "bytes": 436,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.5.0/Chefish_2.5.0_x64-setup.exe.sig"
+    },
+    {
+      "name": "latest.json",
+      "bytes": 872,
+      "url": "https://github.com/whitefi2h/Chefish/releases/download/v2.5.0/latest.json"
+    }
+  ],
+  "sourceCommit": "80095211691e3dac90cc83215daad8e51cb477ab",
+  "sourcePushed": true,
+  "publishedAt": "2026-12-04T07:48:50Z",
+  "publicAssetsVerified": true
+}
