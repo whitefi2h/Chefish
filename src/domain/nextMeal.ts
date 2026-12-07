@@ -1,17 +1,21 @@
 import type { PlannedMeal } from "../model";
-const ends = { 早餐: 10 * 60, 午餐: 14 * 60, 晚餐: 21 * 60 };
-const order = ["早餐", "午餐", "晚餐"];
+import { mealOrder } from "./weekMeals";
+const ends: Record<string, number> = {
+  早餐: 600,
+  午餐: 840,
+  下午茶: 1020,
+  晚餐: 1260,
+};
 export function nextMeal(plans: PlannedMeal[], today: string, minute: number) {
   return plans
     .filter(
       (p) =>
         !p.cooking &&
-        (p.day > today || (p.day === today && minute < ends[p.meal])),
+        (p.day > today || (p.day === today && minute < (ends[p.meal] ?? 1440))),
     )
     .sort(
       (a, b) =>
-        a.day.localeCompare(b.day) ||
-        order.indexOf(a.meal) - order.indexOf(b.meal),
+        a.day.localeCompare(b.day) || mealOrder(a.meal) - mealOrder(b.meal),
     )[0];
 }
 export function nextMealDishes(

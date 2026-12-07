@@ -72,9 +72,9 @@ for (const [width, height] of [
       fullPage: true,
     });
     await page.getByRole("button", { name: "食材购买", exact: true }).click();
-    await expect(page.getByLabel("到期日期")).toHaveValue("");
-    await expect(page.getByLabel("购买日期", { exact: true })).not.toHaveValue(
-      "",
+    await expect(page.getByRole("dialog").getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      "充足",
     );
     const body = page.getByRole("dialog").locator(".dialog-body");
     expect(await body.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
@@ -89,9 +89,7 @@ for (const [width, height] of [
       .first()
       .click();
     await expect(page.getByRole("dialog")).not.toContainText("待核对");
-    await expect(
-      page.getByRole("dialog").getByLabel("剩余数量", { exact: false }),
-    ).toBeEditable();
+    await expect(page.getByRole("dialog").getByRole("slider")).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "数量操作", exact: true }),
     ).toHaveCount(0);
@@ -138,7 +136,7 @@ test("failed native receipt retains draft and requests automatic expiry", async 
       (window as unknown as { inventoryCommands: unknown[] }).inventoryCommands,
   );
   expect(commands).toMatchObject([
-    { type: "receive_lot", draft: { expires: null, quantity: "100" } },
+    { type: "receive_level_lot", name: "失败保留草稿", level: 1 },
   ]);
 });
 
@@ -148,18 +146,14 @@ test("direct edit keeps failed draft and needs no reason", async ({ page }) => {
     .getByRole("button", { name: "查看牛肉批次", exact: true })
     .first()
     .click();
-  await page
-    .getByRole("dialog")
-    .getByLabel("剩余数量", { exact: false })
-    .fill("20");
+  const slider = page.getByRole("dialog").getByRole("slider");
+  await slider.press("End");
   await page.getByLabel("储存位置", { exact: true }).selectOption("冷冻");
   await page.getByLabel("到期日期", { exact: true }).fill("2026-11-01");
   await expect(page.getByLabel("操作说明", { exact: false })).toHaveCount(0);
   await page.getByRole("button", { name: "保存修改", exact: true }).click();
   await expect(page.locator(".toast")).toContainText("库存写入失败");
-  await expect(
-    page.getByRole("dialog").getByLabel("剩余数量", { exact: false }),
-  ).toHaveValue("20");
+  await expect(slider).toHaveAttribute("aria-valuetext", "盈余");
   expect(
     await page.evaluate(
       () =>
@@ -168,10 +162,11 @@ test("direct edit keeps failed draft and needs no reason", async ({ page }) => {
     ),
   ).toMatchObject([
     {
-      type: "edit_lot",
+      type: "edit_level_lot",
+      level: 2,
       lot_id: "beef-1",
       expected_version: 1,
-      draft: { quantity: "20", location: "冷冻", expires: "2026-11-01" },
+      draft: { location: "冷冻", expires: "2026-11-01" },
     },
   ]);
 });
@@ -235,8 +230,7 @@ test("preview cells and detail share editing and deletion, with empty batches hi
     .getByRole("navigation")
     .getByRole("button", { name: "食材库存" })
     .click();
-  await page.getByLabel("鸡蛋剩余数量", { exact: true }).fill("0");
-  await page.getByLabel("鸡蛋剩余数量", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "鸡蛋用完了", exact: true }).click();
   const rows = page.locator("tbody tr").filter({ hasText: "鸡蛋" });
   await expect(rows).toHaveCount(0);
   await page.getByLabel("显示已用完").check();
@@ -264,35 +258,6 @@ test("preview cells and detail share editing and deletion, with empty batches hi
   await response3;
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(rows).toHaveCount(0);
-});
-
-test("inline quantity controls use unit steps and never open a dialog", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await page
-    .getByRole("navigation")
-    .getByRole("button", { name: "食材库存", exact: true })
-    .click();
-  const beef = page.getByLabel("牛肉剩余数量", { exact: true });
-  const eggs = page.getByLabel("鸡蛋剩余数量", { exact: true });
-  await page.getByRole("button", { name: "减少牛肉数量", exact: true }).click();
-  await expect(beef).toHaveValue("350");
-  await page.getByRole("button", { name: "增加牛肉数量", exact: true }).click();
-  await expect(beef).toHaveValue("400");
-  await page.getByRole("button", { name: "减少鸡蛋数量", exact: true }).click();
-  await expect(eggs).toHaveValue("5");
-  await beef.fill("375.5");
-  await beef.press("Enter");
-  await expect(beef).toHaveValue("375.5");
-  await beef.fill("9");
-  await beef.press("Escape");
-  await expect(beef).toHaveValue("375.5");
-  await page.getByLabel("牛肉储存位置", { exact: true }).selectOption("常温");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(
-    page.locator("tbody").getByRole("button", { name: /修改.*属性/ }),
-  ).toHaveCount(0);
 });
 
 test("purchase waits for a sync refresh instead of dropping the action", async ({
@@ -350,7 +315,9 @@ test("purchase waits for a sync refresh instead of dropping the action", async (
         (window as unknown as { inventoryCommands: unknown[] })
           .inventoryCommands,
     ),
-  ).toMatchObject([{ type: "receive_lot", draft: { name: "同步期间购买" } }]);
+  ).toMatchObject([
+    { type: "receive_level_lot", name: "同步期间购买", level: 1 },
+  ]);
 });
 
 test("rough inventory keeps the existing table and uses compact continuous stock controls", async ({

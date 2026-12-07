@@ -21,6 +21,7 @@ import { type AppPreferences } from "./domain/preferences";
 import { version } from "../package.json";
 import { IngredientIconLicenses } from "./IngredientAvatar";
 import AppUpdates from "./AppUpdates";
+import RecipeTranslationOption from "./RecipeTranslationOption";
 const CloudBackup = lazy(() => import("./CloudBackup"));
 
 const sections = [
@@ -348,25 +349,7 @@ export default function Settings({
                     个字。名称保存在这台电脑，留空使用“我的厨房”。
                   </p>
                 </div>
-                <div className="settings-row">
-                  <div>
-                    <label htmlFor="inventory-mode">库存计量方式</label>
-                    <p>粗略模式用三档记录库存，保留精确模式。</p>
-                  </div>
-                  <select
-                    id="inventory-mode"
-                    value={draft.inventoryMode}
-                    onChange={(e) =>
-                      change(
-                        "inventoryMode",
-                        e.target.value as AppPreferences["inventoryMode"],
-                      )
-                    }
-                  >
-                    <option value="exact">精确计量</option>
-                    <option value="rough">粗略计量</option>
-                  </select>
-                </div>
+
                 {onStartOnboarding && (
                   <div className="settings-row">
                     <div>
@@ -436,6 +419,7 @@ export default function Settings({
                     <option value="shopping">采购清单</option>
                   </select>
                 </div>
+                {nativeMode && <RecipeTranslationOption />}
                 <div className="settings-group-label">助手对话</div>
                 <div className="settings-field-heading">
                   <strong>发送消息的按键</strong>

@@ -438,7 +438,7 @@ fn forecast_inner(conn: &Connection, scope: &str, today: &str) -> Result<Value> 
         )
         .collect::<Result<Vec<_>>>()?;
     stock.sort_by_key(|l|(l.expires.is_none(),l.expires.clone(),l.received.clone()));
-    let mut stmt=conn.prepare("SELECT p.day,p.meal,p.servings,v.servings,v.id,v.name,p.custom_title FROM planned_meals p LEFT JOIN recipe_revisions v ON v.id=p.recipe_revision_id WHERE p.removed=0 AND p.cooking_session_id IS NULL AND p.day>=?1 ORDER BY p.day,CASE p.meal WHEN '早餐' THEN 0 WHEN '午餐' THEN 1 ELSE 2 END,p.sort_order,p.rowid")?;
+    let mut stmt=conn.prepare("SELECT p.day,p.meal,p.servings,v.servings,v.id,v.name,p.custom_title FROM planned_meals p LEFT JOIN recipe_revisions v ON v.id=p.recipe_revision_id WHERE p.removed=0 AND p.cooking_session_id IS NULL AND p.day>=?1 ORDER BY p.day,CASE p.meal WHEN '早餐' THEN 0 WHEN '午餐' THEN 1 WHEN '下午茶' THEN 2 WHEN '晚餐' THEN 3 WHEN '夜宵' THEN 4 ELSE 5 END,p.meal,p.sort_order,p.rowid")?;
     let plans = stmt
         .query_map([today], |r| {
             Ok((

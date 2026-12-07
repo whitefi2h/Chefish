@@ -54,6 +54,13 @@ pub fn load(conn: &Connection) -> Result<Preferences> {
     validate(&value)?;
     Ok(value)
 }
+pub fn for_kitchen(conn: &Connection) -> Result<Preferences> {
+    let mut value = load(conn)?;
+    if super::measurement::levels_only(conn)? {
+        value.inventory_mode = "rough".into();
+    }
+    Ok(value)
+}
 
 pub(super) fn validate(value: &Preferences) -> Result<()> {
     if !["exact","rough"].contains(&value.inventory_mode.as_str()) { return Err(error("INVALID_PREFERENCES","计量模式无效")); }
@@ -77,6 +84,9 @@ pub(super) fn validate(value: &Preferences) -> Result<()> {
 }
 
 pub fn save(conn: &mut Connection, mut value: Preferences) -> Result<()> {
+    if super::measurement::levels_only(conn)? {
+        value.inventory_mode = load(conn)?.inventory_mode;
+    }
     validate(&value)?;
     value.kitchen_name = value.kitchen_name.trim().to_owned();
     if value.kitchen_name.is_empty() {

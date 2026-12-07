@@ -8,7 +8,7 @@ import { useNavigation } from "./navigation";
 import { isSeasoning } from "./domain/seasonings";
 import RecipeSourceLink from "./RecipeSourceLink";
 import RecipeImages from "./RecipeImages";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Search,
   Heart,
@@ -22,8 +22,9 @@ import {
   Pencil,
   Trash2,
   History,
+  Sparkles,
 } from "lucide-react";
-import { amount, type Recipe } from "./model";
+import { amount, shiftDate, weekOf, type Recipe } from "./model";
 import { useDemo } from "./store";
 import { Badge, Food, Empty, Modal } from "./components";
 import { PlanForm } from "./Planner";
@@ -41,32 +42,75 @@ import {
 } from "./domain/recipeTags";
 import RecipeHistory from "./RecipeHistory";
 function InspirationButton({ recipe }: { recipe: Recipe }) {
-  const { state, mutate, busy, weekStart } = useDemo();
+  const { state, mutate, busy, today } = useDemo();
+  const weekStart = weekOf(today);
+  const nextWeek = shiftDate(weekStart, 7);
   const active = inspirationForWeek(state, weekStart).includes(recipe.id);
+  const nextActive = inspirationForWeek(state, nextWeek).includes(recipe.id);
+  const popover = useRef<HTMLDivElement>(null);
+
+  function toggle(week: string, enabled: boolean, label: string) {
+    return mutate(
+      { type: "inspiration", recipe_id: recipe.id, enabled, week_start: week },
+      (s) => toggleWeeklyInspiration(s, week, recipe.id, enabled),
+      enabled ? `已加入${label}灵感` : `已移出${label}灵感，已排菜单保留`,
+    );
+  }
+
+  function openMenu(button: HTMLButtonElement) {
+    const menu = popover.current;
+    if (!menu || busy) return;
+    const bounds = button.getBoundingClientRect();
+    menu.showPopover();
+    const { offsetWidth, offsetHeight } = menu;
+    menu.style.left = `${Math.max(8, Math.min(bounds.right - offsetWidth, window.innerWidth - offsetWidth - 8))}px`;
+    menu.style.top = `${
+      bounds.bottom + offsetHeight + 14 <= window.innerHeight
+        ? bounds.bottom + 6
+        : bounds.top - offsetHeight - 6
+    }px`;
+    menu.querySelector("button")?.focus();
+  }
+
   return (
-    <button
-      className="inspiration-button"
-      aria-pressed={active}
-      disabled={busy}
-      aria-label={`${active ? "移出" : "加入"}周灵感${recipe.name}`}
-      onClick={() =>
-        mutate(
-          {
-            type: "inspiration",
-            recipe_id: recipe.id,
-            enabled: !active,
-            week_start: weekStart,
-          },
-          (s) => toggleWeeklyInspiration(s, weekStart, recipe.id, !active),
-          active
-            ? "已移出本周灵感，已排菜单保留"
-            : "已加入本周灵感，可前往每周菜单配餐",
-        )
-      }
-    >
-      {active ? <Check size={16} /> : <Plus size={16} />}
-      {active ? "已加入" : "周灵感"}
-    </button>
+    <>
+      <button
+        className="inspiration-button"
+        aria-pressed={active}
+        disabled={busy}
+        title="点击切换本周灵感，右键选择下周"
+        aria-label={`${active ? "移出" : "加入"}周灵感${recipe.name}`}
+        onClick={() => void toggle(weekStart, !active, "本周")}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          openMenu(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.shiftKey && event.key === "F10")
+          ) {
+            event.preventDefault();
+            openMenu(event.currentTarget);
+          }
+        }}
+      >
+        {active ? <Check size={16} /> : <Plus size={16} />}
+        {active ? "已加入" : "周灵感"}
+      </button>
+      <div popover="auto" className="inspiration-popover" ref={popover}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            popover.current?.hidePopover();
+            void toggle(nextWeek, !nextActive, "下周");
+          }}
+        >
+          {nextActive ? "移出下周灵感" : "添加到下周灵感"}
+        </button>
+      </div>
+    </>
   );
 }
 export function RecipeCard({
@@ -594,7 +638,11 @@ function RecipeDetail({
     </>
   );
 }
-export default function Recipes() {
+export default function Recipes({
+  onDevelopRecipe,
+}: {
+  onDevelopRecipe?: () => void;
+}) {
   const { state } = useDemo();
   const [editor, setEditor] = useState<"create" | "import" | null>(null);
   const [categories, setCategories] = useState(false);
@@ -635,7 +683,7 @@ export default function Recipes() {
   return (
     <>
       <div hidden={selected !== null}>
-        <div className="page-heading">
+        <div className="page-heading recipe-library-heading">
           <div>
             <div className="page-title-row">
               <h1>
@@ -646,6 +694,12 @@ export default function Recipes() {
             <p>熟悉的味道，和下一次尝试的灵感。</p>
           </div>
           <div className="actions">
+            {onDevelopRecipe && (
+              <button type="button" onClick={onDevelopRecipe}>
+                <Sparkles size={16} aria-hidden="true" />
+                研发菜谱
+              </button>
+            )}
             <button onClick={() => setEditor("import")}>
               <Upload size={16} />
               导入菜谱

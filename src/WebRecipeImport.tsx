@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readRecipePage, searchRecipePages } from "./services/siteReader";
 import { nativeMode } from "./services/kitchenClient";
 import AISettings from "./AISettings";
@@ -19,7 +19,6 @@ import {
   parseRecipeHtml,
   recipeTextFromHtml,
 } from "./domain/recipeImport";
-import RecipeTranslationOption from "./RecipeTranslationOption";
 import type { RecipeDraft } from "./RecipeEditor";
 
 export default function WebRecipeImport({
@@ -54,19 +53,27 @@ export default function WebRecipeImport({
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  async function read(html: string, sourceUrl = url) {
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+  async function read(html: string, sourceUrl = url, original = false) {
     setLastHtml(html);
     if (!isXiachufang(sourceUrl)) {
-      const result = await previewWesternRecipe(html, sourceUrl);
+      const result = await previewWesternRecipe(
+        html,
+        sourceUrl,
+        original ? false : undefined,
+      );
       onPreview(result.draft, result.warnings);
       setError("");
       return;
     }
-    const result =
-      configured && useAI
-        ? await organizeRecipeFromHtml(html, sourceUrl, state.recipeCategories)
-        : parseRecipeHtml(html, sourceUrl);
-    if (!(configured && useAI) && nativeMode) {
+    const organize = configured && useAI && !original;
+    const result = organize
+      ? await organizeRecipeFromHtml(html, sourceUrl, state.recipeCategories)
+      : parseRecipeHtml(html, sourceUrl);
+    if (!organize && nativeMode) {
       const images = await importRecipeImages(
         recipeTextFromHtml(html),
         sourceUrl,
@@ -105,7 +112,7 @@ export default function WebRecipeImport({
                 disabled={!configured || loading}
                 onChange={(e) => setUseAI(e.target.checked)}
               />
-              <span>用模型整理食材和步骤</span>
+              <span>用模型整理下厨房菜谱</span>
             </label>
             <button
               disabled={loading}
@@ -114,14 +121,13 @@ export default function WebRecipeImport({
               模型设置
             </button>
           </div>
-          <RecipeTranslationOption configured={configured} disabled={loading} />
           <section className="form-stack" aria-label="搜索菜谱网站">
             <div className="form-row">
               <label>
                 搜索来源
                 <select
                   value={source}
-                  disabled={searching}
+                  disabled={searching || loading}
                   onChange={(e) => {
                     setSource(e.target.value as RecipeSite);
                     setCandidates(undefined);
@@ -139,7 +145,7 @@ export default function WebRecipeImport({
                 <input
                   value={query}
                   maxLength={80}
-                  disabled={searching}
+                  disabled={searching || loading}
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </label>
@@ -166,7 +172,7 @@ export default function WebRecipeImport({
             </button>
             {candidates &&
               (candidates.length ? (
-                <ul>
+                <ul className="recipe-site-results" aria-label="搜索结果">
                   {candidates.map((candidate) => (
                     <li key={candidate.id}>
                       <button
@@ -175,6 +181,7 @@ export default function WebRecipeImport({
                         onClick={() => void readLink(candidate.url)}
                       >
                         {candidate.title}
+                        {loading && url === candidate.url && " · 正在读取…"}
                       </button>
                     </li>
                   ))}
@@ -274,7 +281,7 @@ export default function WebRecipeImport({
         先填写原始链接。读取后可编辑内容，确认前不会保存。网站无法读取时，可使用自行保存的
         HTML 文件。
       </p>
-      {lastHtml && nativeMode && (
+      {lastHtml && nativeMode && isXiachufang(url) && (
         <div className="actions">
           <button
             disabled={loading}
@@ -294,20 +301,13 @@ export default function WebRecipeImport({
           <button
             disabled={loading}
             onClick={async () => {
+              setLoading(true);
               try {
-                const result = parseRecipeHtml(lastHtml, url);
-                if (nativeMode) {
-                  const images = await importRecipeImages(
-                    recipeTextFromHtml(lastHtml),
-                    url,
-                  );
-                  if (images.media) result.draft.media = images.media;
-                  result.warnings.push(...images.warnings);
-                }
-                onPreview(result.draft, result.warnings);
-                setError("");
+                await read(lastHtml, url, true);
               } catch (e) {
                 setError(errorMessage(e));
+              } finally {
+                setLoading(false);
               }
             }}
           >
@@ -316,7 +316,7 @@ export default function WebRecipeImport({
         </div>
       )}
       {error && (
-        <p className="error" role="alert">
+        <p ref={errorRef} className="error" role="alert">
           {error}
         </p>
       )}

@@ -19,10 +19,9 @@ import Seasonings from "./Seasonings";
 import { defaultIngredientUnit } from "./domain/ingredientStandards";
 import { ingredientCategory } from "./domain/ingredientCategory";
 import categoryRules from "./domain/ingredientCategories.json";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   Plus,
-  Minus,
   Search,
   ArrowUpRight,
   RotateCw,
@@ -30,7 +29,6 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  shiftDate,
   amount,
   daysLeft,
   type Category,
@@ -42,7 +40,7 @@ import {
 import { useDemo } from "./store";
 import { Badge, Modal, Empty } from "./components";
 function LevelReceive({ onClose }: { onClose: () => void }) {
-  const { mutate, busy, state } = useDemo();
+  const { mutate, busy, state, today } = useDemo();
   const [name, setName] = useState("");
   const [category, setCategory] = useState("自动分类");
   const [level, setLevel] = useState(1);
@@ -55,7 +53,44 @@ function LevelReceive({ onClose }: { onClose: () => void }) {
           if (
             await mutate(
               { type: "receive_level_lot", name, category, level },
-              (s) => s,
+              (s) => {
+                const found = s.ingredients.find(
+                  (item) => item.name === name.trim(),
+                );
+                const ingredientId = found?.id ?? crypto.randomUUID();
+                return {
+                  ...s,
+                  ingredients: found
+                    ? s.ingredients
+                    : [
+                        ...s.ingredients,
+                        {
+                          id: ingredientId,
+                          name: name.trim(),
+                          category:
+                            category === "自动分类"
+                              ? ingredientCategory(name)
+                              : category,
+                        },
+                      ],
+                  lots: [
+                    ...s.lots,
+                    {
+                      id: crypto.randomUUID(),
+                      ingredientId,
+                      measurement: "level",
+                      level,
+                      stockPresent: true,
+                      quantity: 0,
+                      unit: "个",
+                      location: "未指定",
+                      received: today,
+                      expires: null,
+                      precision: "rough",
+                    },
+                  ],
+                };
+              },
               "食材已入库",
             )
           )
@@ -103,23 +138,20 @@ export function ItemForm(props: {
   onClose: () => void;
   item?: ShoppingItem;
 }) {
-  const { preferences } = useDemo();
-  return preferences.inventoryMode === "rough" && props.mode === "inventory" ? (
+  return props.mode === "inventory" ? (
     <LevelReceive onClose={props.onClose} />
   ) : (
-    <NumericItemForm {...props} />
+    <ManualShoppingForm item={props.item} onClose={props.onClose} />
   );
 }
-function NumericItemForm({
-  mode,
+function ManualShoppingForm({
   onClose,
   item,
 }: {
-  mode: "inventory" | "shopping";
   onClose: () => void;
   item?: ShoppingItem;
 }) {
-  const { state, update, mutate, persistent, busy, today } = useDemo();
+  const { state, update, busy } = useDemo();
   const [name, setName] = useState(item?.name ?? "");
   const [quantity, setQuantity] = useState(item?.quantity ?? 100);
   const [quantityChosen, setQuantityChosen] = useState(!!item);
@@ -128,24 +160,11 @@ function NumericItemForm({
   const [category, setCategory] = useState<Category>(
     item?.category ?? "自动分类",
   );
-  const [location, setLocation] = useState<Location>("冷藏");
-  const [expires, setExpires] = useState(persistent ? "" : shiftDate(today, 7));
-  const [received, setReceived] = useState(today);
-  const rough = true;
   return (
-    <Modal
-      title={
-        item
-          ? "编辑手动采购项目"
-          : mode === "inventory"
-            ? "新增食材购买"
-            : "添加采购项目"
-      }
-      onClose={onClose}
-    >
+    <Modal title={item ? "编辑手动采购项目" : "添加采购项目"} onClose={onClose}>
       <form
         className="form-stack"
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
           if (!name.trim() || !Number.isFinite(quantity) || quantity <= 0)
             return;
@@ -163,67 +182,26 @@ function NumericItemForm({
                     { id: ingredientId, name: name.trim(), category: inferred },
                   ],
             };
-            return mode === "inventory"
-              ? {
-                  ...next,
-                  ingredientCategories: [
-                    ...new Set([...next.ingredientCategories, inferred]),
-                  ],
-                  lots: [
-                    ...s.lots,
-                    {
-                      id: crypto.randomUUID(),
-                      ingredientId,
-                      quantity,
-                      unit,
-                      location,
-                      expires: expires || null,
-                      received,
-                      precision: rough ? "rough" : "exact",
-                    },
-                  ],
-                }
-              : {
-                  ...next,
-                  shopping: [
-                    ...s.shopping.filter((i) => i.id !== item?.id),
-                    {
-                      id: item?.id ?? crypto.randomUUID(),
-                      ingredientId,
-                      name: name.trim(),
-                      category: found?.category ?? inferred,
-                      quantity,
-                      unit,
-                      status: "pending",
-                      source: "manual",
-                      sources: [],
-                    },
-                  ],
-                };
-          };
-          if (persistent && mode === "inventory") {
-            const saved = await mutate(
-              {
-                type: "receive_lot",
-                draft: {
+            return {
+              ...next,
+              shopping: [
+                ...s.shopping.filter((i) => i.id !== item?.id),
+                {
+                  id: item?.id ?? crypto.randomUUID(),
+                  ingredientId,
                   name: name.trim(),
-                  category,
-                  quantity: String(quantity),
+                  category: found?.category ?? inferred,
+                  quantity,
                   unit,
-                  location,
-                  received,
-                  expires: expires || null,
-                  precision: rough ? "rough" : "exact",
+                  status: "pending",
+                  source: "manual",
+                  sources: [],
                 },
-              },
-              demoChange,
-              "购买已保存，库存已更新",
-            );
-            if (saved) onClose();
-          } else {
-            update(demoChange);
-            onClose();
-          }
+              ],
+            };
+          };
+          update(demoChange);
+          onClose();
         }}
       >
         <label>
@@ -294,56 +272,11 @@ function NumericItemForm({
             ))}
           </select>
         </label>
-        {mode === "inventory" && (
-          <>
-            <label>
-              购买日期
-              <input
-                type="date"
-                required
-                min="1900-01-01"
-                max="2100-12-31"
-                value={received}
-                onChange={(e) => setReceived(e.target.value)}
-              />
-            </label>
-            <div className="form-row">
-              <label>
-                储存位置
-                <select
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value as Location)}
-                >
-                  {["冷藏", "冷冻", "常温", "未指定"].map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                到期日期
-                <input
-                  type="date"
-                  min={received}
-                  max="2100-12-31"
-                  required={!persistent}
-                  value={expires}
-                  onChange={(e) => setExpires(e.target.value)}
-                />
-              </label>
-            </div>
-          </>
-        )}
         <p className="hint">
           自动分类识别常见食材，可手动修改；同名食材沿用已有分类。
         </p>
         <button type="submit" className="primary" disabled={busy}>
-          {item
-            ? "更新演示项目"
-            : mode === "inventory"
-              ? persistent
-                ? "确认购买"
-                : "确认演示购买"
-              : "添加项目"}
+          {item ? "更新演示项目" : "添加项目"}
         </button>
       </form>
     </Modal>
@@ -401,21 +334,13 @@ function LotEditor({
   onDeleted: () => void;
   onSaved: () => void;
 }) {
-  const { state, mutate, busy, preferences } = useDemo();
+  const { state, mutate, busy } = useDemo();
   const ingredient = state.ingredients.find((i) => i.id === lot.ingredientId)!;
   const [baseline, setBaseline] = useState({
     lot,
     category: ingredient.category,
-    coarse: preferences.inventoryMode === "rough",
   });
   const [level, setLevel] = useState(roughStockLevel(lot));
-  const coarse = baseline.coarse;
-  const [quantity, setQuantity] = useState(
-    lot.measurement === "level" && !coarse
-      ? ""
-      : (lot.quantityText ?? String(lot.quantity)),
-  );
-  const [unit, setUnit] = useState(lot.unit);
   const [location, setLocation] = useState(lot.location);
   const [received, setReceived] = useState(lot.received);
   const [expires, setExpires] = useState(lot.expires ?? "");
@@ -424,36 +349,19 @@ function LotEditor({
   const stale =
     lot.version !== baseline.lot.version ||
     lot.stockRevision !== baseline.lot.stockRevision ||
-    ingredient.category !== baseline.category ||
-    (preferences.inventoryMode === "rough") !== coarse;
+    ingredient.category !== baseline.category;
   function review(keep: boolean) {
     const old = baseline.lot;
-    const nextCoarse = preferences.inventoryMode === "rough";
     if (!keep || level === roughStockLevel(old)) setLevel(roughStockLevel(lot));
-    const oldQuantity =
-      old.measurement === "level" && !coarse
-        ? ""
-        : (old.quantityText ?? String(old.quantity));
-    if (!keep || quantity === oldQuantity)
-      setQuantity(
-        lot.measurement === "level" && !nextCoarse
-          ? ""
-          : (lot.quantityText ?? String(lot.quantity)),
-      );
-    if (!keep || unit === old.unit) setUnit(lot.unit);
     if (!keep || location === old.location) setLocation(lot.location);
     if (!keep || received === old.received) setReceived(lot.received);
     if (!keep || expires === (old.expires ?? "")) setExpires(lot.expires ?? "");
     if (!keep || category === baseline.category)
       setCategory(ingredient.category);
-    setBaseline({ lot, category: ingredient.category, coarse: nextCoarse });
+    setBaseline({ lot, category: ingredient.category });
   }
   const changed =
     level !== roughStockLevel(baseline.lot) ||
-    (baseline.lot.measurement === "level" && !coarse
-      ? quantity !== ""
-      : Number(quantity) !== baseline.lot.quantity) ||
-    unit !== baseline.lot.unit ||
     location !== baseline.lot.location ||
     received !== baseline.lot.received ||
     (expires || null) !== baseline.lot.expires ||
@@ -470,18 +378,15 @@ function LotEditor({
             : category;
         const saved = await mutate(
           {
-            ...(coarse
-              ? {
-                  type: "edit_level_lot" as const,
-                  level: level === roughStockLevel(baseline.lot) ? null : level,
-                  expected_stock_revision: baseline.lot.stockRevision,
-                }
-              : { type: "edit_lot" as const }),
+            type: "edit_level_lot",
+            level: level === roughStockLevel(baseline.lot) ? null : level,
+            expected_stock_revision: baseline.lot.stockRevision,
             lot_id: lot.id,
             expected_version: baseline.lot.version ?? 1,
             draft: {
-              quantity,
-              unit,
+              quantity:
+                baseline.lot.quantityText ?? String(baseline.lot.quantity),
+              unit: baseline.lot.unit,
               location,
               received,
               expires: expires || null,
@@ -506,9 +411,8 @@ function LotEditor({
               l.id === lot.id
                 ? {
                     ...l,
-                    quantity: Number(quantity),
-                    quantityText: quantity,
-                    unit,
+                    level,
+                    stockPresent: level >= 0,
                     location,
                     received,
                     expires: expires || null,
@@ -528,22 +432,12 @@ function LotEditor({
           <p>这批食材已更新，你的修改仍保留。请核对后再保存。</p>
           <p className="hint">
             最新库存：
-            {lot.measurement === "level" ||
-            preferences.inventoryMode === "rough"
-              ? stockLevelText(roughStockLevel(lot))
-              : amount(lot.quantity, lot.unit)}{" "}
-            · {lot.location}
+            {stockLevelText(roughStockLevel(lot))} · {lot.location}
           </p>
           <div className="actions">
-            {coarse === (preferences.inventoryMode === "rough") && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => review(true)}
-              >
-                保留修改并合并最新信息
-              </button>
-            )}
+            <button type="button" disabled={busy} onClick={() => review(true)}>
+              保留修改并合并最新信息
+            </button>
             <button type="button" disabled={busy} onClick={() => review(false)}>
               使用最新内容
             </button>
@@ -551,46 +445,13 @@ function LotEditor({
         </section>
       )}
       <fieldset disabled={busy} className="lot-fields">
-        {coarse ? (
-          <StockSlider
-            value={level}
-            name={ingredient.name}
-            disabled={busy}
-            onChange={(v) => setLevel(v)}
-          />
-        ) : (
-          <div className="form-row">
-            <label>
-              剩余数量（{unit}）
-              <input
-                type="number"
-                min="0"
-                max="100000"
-                step="0.000001"
-                required
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-              />
-            </label>
-            <label>
-              单位
-              <select
-                aria-label="库存单位"
-                value={unit}
-                onChange={(e) => setUnit(e.target.value)}
-              >
-                {["g", "ml", "个", "片", "盒"].map((u) => (
-                  <option key={u}>{u}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-        {unit !== lot.unit && (
-          <p className="hint">
-            单位修正会按填写的数量保存；请同时核对剩余数量，不会自动换算或改写历史记录。
-          </p>
-        )}
+        <StockSlider
+          value={level}
+          name={ingredient.name}
+          disabled={busy}
+          onChange={(v) => setLevel(v)}
+        />
+
         <div className="form-row">
           <label>
             储存位置
@@ -753,12 +614,8 @@ export function LotDetail({
             .filter((l) => l.ingredientId === lot.ingredientId)
             .map((l, i) => (
               <option key={l.id} value={l.id}>
-                批次 {i + 1} ·{" "}
-                {l.measurement === "level" ||
-                state.preferences?.inventoryMode === "rough"
-                  ? stockLevelText(roughStockLevel(l))
-                  : amount(l.quantity, l.unit)}{" "}
-                · {l.expires ?? "—"}
+                批次 {i + 1} · {stockLevelText(roughStockLevel(l))} ·{" "}
+                {l.expires ?? "—"}
               </option>
             ))}
         </select>
@@ -854,150 +711,33 @@ export function LotDetail({
   );
 }
 function LotQuantity({ lot, name }: { lot: InventoryLot; name: string }) {
-  const { preferences, mutate, busy } = useDemo();
-  if (preferences.inventoryMode === "rough" || lot.measurement === "level")
-    return (
-      <StockSlider
-        name={name}
-        value={roughStockLevel(lot)}
-        disabled={busy}
-        onChange={(level) =>
-          mutate(
-            {
-              type: "set_stock_level",
-              change: {
-                lot_id: lot.id,
-                expected_version: lot.version ?? 1,
-                expected_stock_revision: lot.stockRevision,
-                level,
-              },
-            },
-            (s) => ({
-              ...s,
-              lots: s.lots.map((l) =>
-                l.id === lot.id ? { ...l, measurement: "level", level } : l,
-              ),
-            }),
-            "库存已更新",
-          )
-        }
-      />
-    );
-  return <NumericLotQuantity lot={lot} name={name} />;
-}
-function NumericLotQuantity({
-  lot,
-  name,
-}: {
-  lot: InventoryLot;
-  name: string;
-}) {
-  const { mutate, busy, notify } = useDemo();
-  const [value, setValue] = useState(lot.quantityText ?? String(lot.quantity));
-  const cancel = useRef(false);
-  useEffect(() => {
-    setValue(lot.quantityText ?? String(lot.quantity));
-  }, [lot.quantity, lot.quantityText]);
-  const step = lot.unit === "g" || lot.unit === "ml" ? 50 : 1;
-  async function save(raw: string) {
-    const next = Number(raw);
-    if (!raw.trim() || !Number.isFinite(next) || next < 0 || next > 100000) {
-      setValue(lot.quantityText ?? String(lot.quantity));
-      notify("数量须为 0–100000");
-      return;
-    }
-    if (next === lot.quantity) return;
-    setValue(raw);
-    const saved = await mutate(
-      {
-        type: "change_lot",
-        lot_id: lot.id,
-        expected_version: lot.version ?? 1,
-        operation: "correct",
-        quantity: raw,
-        location: null,
-        reason: "",
-      },
-      (s) => ({
-        ...s,
-        lots: s.lots.map((l) =>
-          l.id === lot.id
-            ? {
-                ...l,
-                quantity: next,
-                quantityText: raw,
-                version: (l.version ?? 1) + 1,
-              }
-            : l,
-        ),
-      }),
-      "数量已更新",
-    );
-    if (!saved) setValue(lot.quantityText ?? String(lot.quantity));
-  }
+  const { mutate, busy } = useDemo();
   return (
-    <div className="lot-quantity">
-      <button
-        type="button"
-        aria-label={`减少${name}数量`}
-        title={`减少 ${step} ${lot.unit}`}
-        disabled={busy || Number(value) <= 0}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() =>
-          void save(
-            String(Number(Math.max(0, Number(value) - step).toFixed(6))),
-          )
-        }
-      >
-        <Minus size={13} />
-      </button>
-      <label className="lot-quantity-value">
-        <input
-          aria-label={`${name}剩余数量`}
-          style={{
-            width: `calc(${Math.max(2, Math.min(value.length, 7))}ch + 8px)`,
-          }}
-          type="text"
-          inputMode="decimal"
-          value={value}
-          disabled={busy}
-          onFocus={(e) => e.currentTarget.select()}
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={() => {
-            if (cancel.current) {
-              cancel.current = false;
-              return;
-            }
-            void save(value);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            } else if (e.key === "Escape") {
-              cancel.current = true;
-              setValue(lot.quantityText ?? String(lot.quantity));
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <span>{lot.unit}</span>
-      </label>
-      <button
-        type="button"
-        aria-label={`增加${name}数量`}
-        title={`增加 ${step} ${lot.unit}`}
-        disabled={busy || Number(value) >= 100000}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() =>
-          void save(
-            String(Number(Math.min(100000, Number(value) + step).toFixed(6))),
-          )
-        }
-      >
-        <Plus size={13} />
-      </button>
-    </div>
+    <StockSlider
+      name={name}
+      value={roughStockLevel(lot)}
+      disabled={busy}
+      onChange={(level) =>
+        mutate(
+          {
+            type: "set_stock_level",
+            change: {
+              lot_id: lot.id,
+              expected_version: lot.version ?? 1,
+              expected_stock_revision: lot.stockRevision,
+              level,
+            },
+          },
+          (s) => ({
+            ...s,
+            lots: s.lots.map((l) =>
+              l.id === lot.id ? { ...l, measurement: "level", level } : l,
+            ),
+          }),
+          "库存已更新",
+        )
+      }
+    />
   );
 }
 function LotLocation({ lot, name }: { lot: InventoryLot; name: string }) {
@@ -1182,11 +922,7 @@ export default function Inventory({
                       <span>
                         <strong>{ingredient.name}</strong>
                         <small>
-                          {l.measurement === "level" ||
-                          state.preferences?.inventoryMode === "rough"
-                            ? stockLevelText(roughStockLevel(l))
-                            : amount(l.quantity, l.unit)}{" "}
-                          · {l.location}
+                          {stockLevelText(roughStockLevel(l))} · {l.location}
                         </small>
                       </span>
                       <Badge tone={inventoryStatus(l, today).tone}>

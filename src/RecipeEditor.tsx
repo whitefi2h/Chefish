@@ -3,7 +3,7 @@ import { isSeasoning, supplies } from "./domain/seasonings";
 import WebRecipeImport from "./WebRecipeImport";
 import RecipeMediaEditor from "./RecipeMediaEditor";
 import { canonicalRecipeUrl } from "./domain/recipeImport";
-import { useState, useId, useRef } from "react";
+import { useEffect, useState, useId, useRef } from "react";
 import { RecipeTagPicker } from "./RecipeTags";
 import { tagsOf, recipeTagIds, legacyTagId } from "./domain/recipeTags";
 import { Modal, Badge } from "./components";
@@ -289,7 +289,9 @@ export default function RecipeEditor({
     initialDraft?.seasoning ?? source?.seasoning ?? "",
   );
   const [subtitle, setSubtitle] = useState(
-    initialDraft?.subtitle ?? source?.subtitle ?? `${preferences.kitchenName}手记`,
+    initialDraft?.subtitle ??
+      source?.subtitle ??
+      `${preferences.kitchenName}手记`,
   );
   const [ingredientRows, setIngredientRows] = useState(() => {
     if (!initialDraft && !source) return [{ name: "", amountText: "100 g" }];
@@ -315,13 +317,20 @@ export default function RecipeEditor({
   >(initialDraft?.ingredientKinds ?? source?.ingredientKinds ?? {});
   const [origin] = useState(initialDraft?.source ?? source?.source);
   const [author, setAuthor] = useState(origin?.author ?? "");
-  const [method, setMethod] = useState(initialDraft ? "web" : "json");
+  const [method, setMethod] = useState("web");
+  const importPreview = useRef<HTMLElement>(null);
   const [review, setReview] = useState(false);
   const [warnings, setWarnings] = useState<string[]>(importWarnings);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<RecipeDraft | null>(
     mode === "import" ? (initialDraft ?? null) : null,
   );
+  useEffect(() => {
+    if (draft && method === "web" && !initialDraft) {
+      importPreview.current?.scrollIntoView({ block: "start" });
+      importPreview.current?.focus({ preventScroll: true });
+    }
+  }, [draft, initialDraft, method]);
   const [error, setError] = useState("");
   const [importChoice, setImportChoice] = useState("");
   const duplicates = draft
@@ -813,16 +822,9 @@ export default function RecipeEditor({
             </p>
           )}
           {draft && (
-            <section className="panel">
+            <section ref={importPreview} tabIndex={-1} className="panel">
               <Badge tone="warm">待确认</Badge>
               <h3>{draft.name}</h3>
-              {draft.media?.cover && (
-                <img
-                  className="import-cover-preview"
-                  src={draft.media.cover}
-                  alt={`${draft.name}封面预览`}
-                />
-              )}
               {draft.media && (
                 <p className="hint">
                   {draft.media.cover ? "含封面 · " : ""}
@@ -839,7 +841,9 @@ export default function RecipeEditor({
                 {draft.category} · {draft.minutes} 分钟 · {draft.servings} 人份
               </p>
               <p>
-                {draft.ingredients.length} 项食材 · {draft.steps.length} 个步骤
+                {draft.ingredients.length +
+                  (draft.textIngredients?.length ?? 0)}{" "}
+                项食材 · {draft.steps.length} 个步骤
               </p>
               {duplicates.length > 0 && (
                 <div className="form-stack import-duplicate">
@@ -912,6 +916,13 @@ export default function RecipeEditor({
               >
                 {method === "web" ? "编辑后导入" : "确认导入"}
               </button>
+              {draft.media?.cover && (
+                <img
+                  className="import-cover-preview space-top"
+                  src={draft.media.cover}
+                  alt={`${draft.name}封面预览`}
+                />
+              )}
             </section>
           )}
         </div>

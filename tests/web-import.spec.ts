@@ -312,7 +312,7 @@ test("visible steps and their original images survive a flattened source and mod
   ]);
 });
 
-test("western search opens editable originals and optionally translates without changing units", async ({
+test("western search focuses the preview and retains source metric quantities when translated", async ({
   page,
 }) => {
   const sourceUrl =
@@ -320,11 +320,15 @@ test("western search opens editable originals and optionally translates without 
   const source = {
     "@type": "Recipe",
     name: "Carbonara",
+    description: "It&#39;s a classic.",
     author: { name: "Test Kitchen" },
     recipeYield: ["4 servings"],
     totalTime: "PT25M",
-    recipeIngredient: ["1 1/2 cups flour", "100 g pasta"],
-    recipeInstructions: [{ "@type": "HowToStep", text: "Cook for 8 minutes." }],
+    recipeIngredient: ["Pasta 10 oz", "1 1/2 cups flour", "Salt to taste"],
+    recipeInstructions: [
+      { "@type": "HowToStep", text: "Cook for 8 minutes." },
+      { "@type": "HowToStep", text: "Rest for 2 minutes." },
+    ],
   };
   await page.addInitScript(
     ({ state, source, sourceUrl }) => {
@@ -358,16 +362,40 @@ test("western search opens editable originals and optionally translates without 
               return (
                 '<script type="application/ld+json">' +
                 JSON.stringify(source) +
-                "</script>"
+                '</script><div class="gz-content-recipe-author"><strong>Recipe Author</strong></div>' +
+                '<dl class="gz-list-ingredients"><dd class="gz-ingredient"><a>Pasta</a><span>10 oz (320 g)</span></dd>' +
+                '<dd class="gz-ingredient"><a>Flour</a><span>1 1/2 cups</span></dd>' +
+                '<dd class="gz-ingredient"><a>Salt</a><span>to taste</span></dd></dl>' +
+                '<div class="gz-content-recipe-step"><img src="/images/first.jpg"></div>' +
+                '<div class="gz-content-recipe-step"></div>'
               );
+            if (name === "kitchen_import_images") {
+              const { imageSources } = JSON.parse(String(args.content));
+              if (
+                imageSources.steps[0]?.url !== "/images/first.jpg" ||
+                imageSources.steps[0]?.sourceStep !== 1
+              )
+                throw new Error("missing source step image");
+              return {
+                media: {
+                  cover:
+                    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pG0AAAAASUVORK5CYII=",
+                  steps: [],
+                },
+                warnings: ["原图提取成功"],
+              };
+            }
             if (name === "kitchen_translate_recipe") {
               const w = window as unknown as { translationCalls: number };
               w.translationCalls++;
               const words: Record<string, string> = {
                 Carbonara: "卡邦尼意面",
-                flour: "面粉",
-                pasta: "意面",
+                "It's a classic.": "这是道经典菜。",
+                Flour: "面粉",
+                Pasta: "意面",
+                Salt: "盐",
                 "Cook for 8 minutes.": "煮 8 分钟。",
+                "Rest for 2 minutes.": "静置 20 分钟。",
               };
               return (args.texts as string[]).map(
                 (text) => words[text] ?? text,
@@ -385,17 +413,57 @@ test("western search opens editable originals and optionally translates without 
   await page.getByRole("button", { name: "搜索菜谱", exact: true }).click();
   await page.getByRole("button", { name: "Carbonara", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Carbonara" })).toBeVisible();
+  await expect(page.locator(".panel:focus")).toContainText(
+    "3 项食材 · 2 个步骤",
+  );
+  await expect(page.getByText("原图提取成功")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "编辑后导入" }),
+  ).toBeInViewport();
   expect(
     await page.evaluate(
       () =>
         (window as unknown as { translationCalls: number }).translationCalls,
     ),
   ).toBe(0);
-  await page.getByLabel("外站菜谱自动翻译为中文").check();
-  await page.getByRole("button", { name: "读取链接", exact: true }).click();
+  await expect(page.getByLabel("外站菜谱自动翻译为中文")).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭面板" }).click();
+  await page.getByRole("button", { name: "打开厨房设置" }).click();
+  await page.getByRole("tab", { name: "通用" }).click();
+  const translation = page.getByRole("switch", {
+    name: "外站菜谱自动翻译为中文",
+  });
+  await expect(translation).not.toBeChecked();
+  await translation.check();
+  await openImport(page);
+  await page.getByLabel("菜名关键词").fill("carbonara");
+  await page.getByRole("button", { name: "搜索菜谱", exact: true }).click();
+  await page.getByRole("button", { name: "Carbonara", exact: true }).click();
   await expect(page.getByRole("heading", { name: "卡邦尼意面" })).toBeVisible();
+  await expect(page.getByText(/部分内容未通过翻译校验/)).toBeVisible();
   await page.getByRole("button", { name: "编辑后导入" }).click();
-  await expect(page.getByLabel("原作者")).toHaveValue("Test Kitchen");
+  await expect(page.getByLabel("原作者")).toHaveValue("Recipe Author");
+  await expect(page.getByLabel("菜谱简介")).toHaveValue(/这是道经典菜。/);
   await expect(page.getByLabel("步骤1做法")).toHaveValue("煮 8 分钟。");
-  await expect(page.getByLabel("食材2用量")).toHaveValue("1 1/2 cups");
+  await expect(page.getByLabel("步骤2做法")).toHaveValue("Rest for 2 minutes.");
+  await expect(page.getByLabel("食材1用量")).toHaveValue("320 g");
+  await expect(page.getByLabel("食材2用量")).toHaveValue("355 ml");
+  await expect(page.getByLabel("食材3用量")).toHaveValue("to taste");
+  const equivalent = await page.evaluate(async () => {
+    const { westernIngredient, westernAmount } = await import(
+      ["/src/domain/westernIngredients.ts"].join("")
+    );
+    const row = westernIngredient("1.5 lb / 750 g chicken thigh fillets");
+    return {
+      ...row,
+      metric: westernAmount(row.amountText, true),
+      original: westernAmount(row.amountText, false),
+    };
+  });
+  expect(equivalent).toEqual({
+    name: "chicken thigh fillets",
+    amountText: "1.5 lb / 750 g",
+    metric: "750 g",
+    original: "1.5 lb / 750 g",
+  });
 });

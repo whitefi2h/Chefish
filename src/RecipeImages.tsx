@@ -4,9 +4,14 @@ import { ImagePlus } from "lucide-react";
 import { useDemo } from "./store";
 import { addRecipe, type RecipeDraft } from "./RecipeEditor";
 import type { Recipe, RecipeMedia } from "./model";
-import { recipeTextFromHtml } from "./domain/recipeImport";
+import {
+  isXiachufang,
+  parseRecipeHtml,
+  recipeTextFromHtml,
+} from "./domain/recipeImport";
 import { importRecipeImages } from "./services/aiClient";
 import { errorMessage } from "./services/kitchenClient";
+import { readRecipePage } from "./services/siteReader";
 
 export default function RecipeImages({ recipe }: { recipe: Recipe }) {
   const { state, mutate, persistent, busy } = useDemo();
@@ -17,16 +22,23 @@ export default function RecipeImages({ recipe }: { recipe: Recipe }) {
     setLoading(true);
     setStatus("");
     try {
-      const result =
-        content === undefined
-          ? await invoke<{
-              media: RecipeMedia | null;
-              warnings: string[];
-            }>("kitchen_recipe_images", { url: recipe.source!.url })
-          : await importRecipeImages(
-              recipeTextFromHtml(content),
-              recipe.source!.url,
-            );
+      const url = recipe.source!.url;
+      let result: { media?: RecipeMedia | null; warnings: string[] };
+      if (!isXiachufang(url)) {
+        const { imageSources } = parseRecipeHtml(
+          content ?? (await readRecipePage(url)),
+          url,
+        );
+        result = await importRecipeImages(
+          JSON.stringify({ imageSources }),
+          url,
+        );
+      } else {
+        result =
+          content === undefined
+            ? await invoke("kitchen_recipe_images", { url })
+            : await importRecipeImages(recipeTextFromHtml(content), url);
+      }
       if (!result.media)
         throw new Error(
           result.warnings.join("；") || "原页暂未提供可保存的图片",

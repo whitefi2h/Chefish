@@ -15,8 +15,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./components";
 import { useDemo } from "./store";
-import RecipeTranslationOption from "./RecipeTranslationOption";
-import RecipeEditor, { type RecipeDraft } from "./RecipeEditor";
+import RecipeEditor, { parseRecipe, type RecipeDraft } from "./RecipeEditor";
 import { isXiachufang, recipeTextFromHtml } from "./domain/recipeImport";
 import {
   aiStatus,
@@ -184,7 +183,7 @@ export default function KitchenAssistant({
         }
         setMessages(restored);
         setCandidates(h.candidates);
-        setInput(h.input ?? "");
+        setInput(prefill || h.input || "");
         setPendingUrl(h.pendingUrl ?? "");
         setPasted(h.pasted ?? "");
         setLastQuery(h.lastQuery ?? "");
@@ -200,7 +199,7 @@ export default function KitchenAssistant({
     return () => {
       alive = false;
     };
-  }, [historyAttempt, conversationId]);
+  }, [historyAttempt, conversationId, prefill]);
   useEffect(() => {
     if (!historyReady) return;
     const history = {
@@ -358,6 +357,8 @@ export default function KitchenAssistant({
   }
   async function runSearch(query: string, limit = 3, source?: RecipeSite) {
     searchPool.current = [];
+    setPendingUrl("");
+    setPasted("");
     setLastQuery(query);
     setLastLimit(limit);
     setLastSource(source);
@@ -377,8 +378,6 @@ export default function KitchenAssistant({
         r.source === "xiachufang" ? { ...r, verification: "site" } : r,
       );
     setCandidates(rows);
-    setPendingUrl("");
-    setPasted("");
     setMessages((m) => [
       ...m,
       {
@@ -422,12 +421,13 @@ export default function KitchenAssistant({
   }, []);
   async function importUrl(url: string) {
     setPendingUrl(url);
+    setPasted("");
     setStage("读取菜谱正文…");
     const html = await readRecipePage(url);
     setStage("整理食材、步骤与图片…");
-    const content = recipeTextFromHtml(html);
-    setPasted(content);
-    const result = isXiachufang(url)
+    const xiachufang = isXiachufang(url);
+    if (xiachufang) setPasted(recipeTextFromHtml(html));
+    const result = xiachufang
       ? await organizeRecipeFromHtml(html, url, state.recipeCategories)
       : await previewWesternRecipe(html, url);
     setWarnings(result.warnings);
@@ -500,12 +500,41 @@ export default function KitchenAssistant({
         candidates,
         weekStart,
         proposalId: proposal?.id ?? null,
+        recipeWorkshopDraft:
+          [...next].reverse().find((turn) => turn.recipeDraft)?.recipeDraft ??
+          null,
       });
+      if (route.action === "recipe_draft" && route.draft) {
+        const original = parseRecipe(
+          JSON.stringify({
+            ...route.draft,
+          tagIds: route.draft.tagIds ?? undefined,
+            ingredients: route.draft.ingredients.map((row) => ({
+              ...row,
+              quantity: Number(row.quantity),
+            })),
+          }),
+        );
+        setMessages([
+          ...next,
+          {
+            role: "assistant",
+            content:
+              route.message ||
+              "自创菜谱草稿已整理，可以继续修改或打开编辑器保存。",
+            recipeDraft: original,
+          },
+        ]);
+        return;
+      }
       if (route.dataChanged) {
         await reload();
         window.dispatchEvent(new Event("chefish:sync-wake"));
       }
-      if (route.message || route.action === "operate")
+      if (
+        route.action !== "search" &&
+        (route.message || route.action === "operate")
+      )
         setMessages([
           ...next,
           {
@@ -770,7 +799,7 @@ export default function KitchenAssistant({
   if (draft)
     return (
       <RecipeEditor
-        mode="import"
+        mode={draft.source ? "import" : "create"}
         initialDraft={draft}
         importWarnings={warnings}
         onClose={() => setDraft(null)}
@@ -1126,6 +1155,27 @@ export default function KitchenAssistant({
           {messages.map((m, i) => (
             <div className="assistant-turn" key={i}>
               <div className={`chat-message ${m.role}`}>{m.content}</div>
+              {m.recipeDraft && (
+                <section className="assistant-proposal">
+                  <h3>{m.recipeDraft.name}</h3>
+                  <p className="hint">
+                    {m.recipeDraft.servings} 人份 · {m.recipeDraft.steps.length}{" "}
+                    个步骤
+                  </p>
+                  <ol>
+                    {m.recipeDraft.steps.map((step, index) => (
+                      <li key={index}>{step}</li>
+                    ))}
+                  </ol>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setDraft(m.recipeDraft!)}
+                  >
+                    编辑自创菜谱
+                  </button>
+                </section>
+              )}
               {m.candidates?.length ? (
                 m ===
                 [...messages].reverse().find((v) => v.candidates?.length) ? (
@@ -1269,7 +1319,6 @@ export default function KitchenAssistant({
               <i className={configured ? "connected" : ""} />
               {configured ? "厨房助手" : "模型未配置"}
             </span>
-            <RecipeTranslationOption configured={configured} disabled={busy} />
             <button
               className="primary assistant-send"
               aria-label="发送"

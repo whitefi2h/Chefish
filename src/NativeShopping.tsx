@@ -21,126 +21,6 @@ import {
   type ShoppingLine,
 } from "./domain/shopping";
 const format = (n: string, u: string) => `${quantityText(n)} ${u}`;
-function PurchaseForm({
-  line,
-  receive,
-  onClose,
-}: {
-  line: ShoppingLine;
-  receive: boolean;
-  onClose: () => void;
-}) {
-  const { mutate, busy, today } = useDemo();
-  const [quantity, setQuantity] = useState(
-    receive ? line.unreceived : line.remaining !== "0" ? line.remaining : "1",
-  );
-  const [location, setLocation] = useState("冷藏");
-  const [received, setReceived] = useState(today);
-  const [expires, setExpires] = useState("");
-  return (
-    <Modal title={receive ? "完善购买信息" : "购买食材"} onClose={onClose}>
-      <form
-        className="form-stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const saved = await mutate(
-            receive
-              ? {
-                  type: "receive_shopping",
-                  line_id: line.id!,
-                  expected_version: line.version,
-                  quantity,
-                  location,
-                  received,
-                  expires: expires || null,
-                }
-              : {
-                  type: "purchase_shopping",
-                  line_id: line.id,
-                  expected_version: line.version,
-                  ingredient_id: line.ingredientId,
-                  unit: line.unit,
-                  week_start: line.weekStart,
-                  quantity,
-                  location,
-                  received,
-                  expires: expires || null,
-                },
-            (s) => s,
-            receive ? "购买信息已保存" : "购买已保存，库存已更新",
-          );
-          if (saved) onClose();
-        }}
-      >
-        <h3>{line.name}</h3>
-        <p className="hint">
-          {receive
-            ? `这笔已购买的 ${format(line.unreceived, line.unit)} 食材尚缺存放信息，请补充。`
-            : `还需购买 ${format(line.remaining, line.unit)}，填写实际购买量与存放信息，确认后直接更新库存。`}
-        </p>
-        <label>
-          本次购买数量
-          <input
-            aria-label="本次购买数量"
-            type="number"
-            min="0.000001"
-            max={receive ? line.unreceived : "100000"}
-            step="0.000001"
-            required
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-          />
-          <small>单位：{line.unit}</small>
-        </label>
-        <>
-          <label>
-            储存位置
-            <select
-              aria-label="购买储存位置"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            >
-              {["冷藏", "冷冻", "常温"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-          <div className="form-row">
-            <label>
-              购买日期
-              <input
-                aria-label="购买日期"
-                type="date"
-                min="1900-01-01"
-                max={today}
-                required
-                value={received}
-                onChange={(e) => setReceived(e.target.value)}
-              />
-            </label>
-            <label>
-              到期日期（可留空）
-              <input
-                aria-label="购买到期日期"
-                type="date"
-                min={received}
-                max="2100-12-31"
-                value={expires}
-                onChange={(e) => setExpires(e.target.value)}
-              />
-            </label>
-          </div>
-          <p className="hint">
-            数量可以粗略记录，到期日可留空。购买后会加入库存。
-          </p>
-        </>
-        <button className="primary" disabled={busy} type="submit">
-          {receive ? "保存购买信息" : "确认购买"}
-        </button>
-      </form>
-    </Modal>
-  );
-}
 function ManualForm({
   line,
   onClose,
@@ -148,15 +28,14 @@ function ManualForm({
   line?: ShoppingLine;
   onClose: () => void;
 }) {
-  const { state, preferences, mutate, busy } = useDemo();
+  const { state, mutate, busy } = useDemo();
   const [name, setName] = useState(line?.name ?? "");
   const [category, setCategory] = useState(line?.category ?? "未分类");
-  const rough = preferences.inventoryMode === "rough";
   const [quantity, setQuantity] = useState(
-    line?.manualAmount?.quantity ?? line?.required ?? (rough ? "" : "100"),
+    line?.manualAmount?.quantity ?? line?.required ?? "",
   );
   const [unit, setUnit] = useState(
-    line?.manualAmount?.unit ?? line?.unit ?? (rough ? "" : "g"),
+    line?.manualAmount?.unit ?? line?.unit ?? "",
   );
   return (
     <Modal title={line ? "编辑手动采购项目" : "添加采购项目"} onClose={onClose}>
@@ -196,7 +75,6 @@ function ManualForm({
               min="0.000001"
               max="100000"
               step="0.000001"
-              required={!rough}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
             />
@@ -208,7 +86,7 @@ function ManualForm({
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
             >
-              {rough && <option value=""></option>}
+              <option value="" />
               {["g", "ml", "个", "片", "盒"].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -311,7 +189,6 @@ function ShoppingMemo() {
 }
 export default function NativeShopping() {
   const {
-    preferences,
     state,
     weekStart,
     setWeekStart,
@@ -325,7 +202,7 @@ export default function NativeShopping() {
     notify,
   } = useDemo();
   const [form, setForm] = useState<{
-    kind: "manual" | "buy" | "receive" | "remove";
+    kind: "manual" | "remove";
     line?: ShoppingLine;
   } | null>(null);
   const [detail, setDetail] = useState<ShoppingLine | null>(null);
@@ -334,13 +211,11 @@ export default function NativeShopping() {
   const pending = shoppingPending(forecast);
   const missingSeasonings = supplies(state).filter((s) => s.missing);
   const disabled = busy || forecastLoading || !forecast;
-  const rough = preferences.inventoryMode === "rough";
   const visibleLines = items
     .filter(
       (i) =>
         !i.hidden &&
-        (preferences.inventoryMode !== "rough" ||
-          i.remaining !== "0" ||
+        (i.remaining !== "0" ||
           i.purchased !== "0" ||
           Number(i.unreceived) > 0),
     )
@@ -349,7 +224,7 @@ export default function NativeShopping() {
         Number(b.remaining !== "0" || Number(b.unreceived) > 0) -
         Number(a.remaining !== "0" || Number(a.unreceived) > 0),
     );
-  const visible = rough ? shoppingGroups(visibleLines) : visibleLines;
+  const visible = shoppingGroups(visibleLines);
   const displayed = visible.filter(
     (i) =>
       showPurchased ||
@@ -438,13 +313,11 @@ export default function NativeShopping() {
           正在按菜单日期与库存计算…
         </p>
       )}
-      <div
-        className={`shopping-layout ${rough ? "shopping-layout-by-dish" : ""}`}
-      >
+      <div className={"shopping-layout shopping-layout-by-dish"}>
         <div>
           {visible.length > 0 && (
             <section
-              className={`panel shopping-list ${preferences.inventoryMode === "rough" ? "is-rough" : ""}`}
+              className={"panel shopping-list is-rough"}
               aria-label="采购项目"
             >
               <div className="section-heading">
@@ -530,75 +403,47 @@ export default function NativeShopping() {
                             <strong title={i.name}>{i.name}</strong>
 
                             {i.hidden && <Badge>已忽略</Badge>}
-                            {!rough && i.estimated && (
-                              <span title={i.estimates?.join("；")}>
-                                <Badge>含估算</Badge>
-                              </span>
-                            )}
-                            {!rough && i.review && <Badge>待核对</Badge>}
+                            {!i.hidden &&
+                              i.remaining === "0" &&
+                              i.purchased !== "0" &&
+                              Number(i.unreceived) === 0 && (
+                                <Badge>已购买</Badge>
+                              )}
                           </div>
-                          <small>
-                            {rough
-                              ? shoppingDescription(i)
-                              : i.roughStock
-                                ? `所需 ${format(i.required, i.unit)}${i.roughCovered ? " · 按当前档位暂不补货" : ""}`
-                                : i.source === "plan"
-                                  ? `总需 ${format(i.required, i.unit)} · 库存 ${format(i.covered, i.unit)} · 仍缺 ${format(i.remaining, i.unit)}`
-                                  : `需求量 ${format(i.required, i.unit)} · 仍缺 ${format(i.remaining, i.unit)}`}
-                          </small>
+                          <small>{shoppingDescription(i)}</small>
                         </div>
-                        {!rough && (
-                          <div className="shopping-quantity">
-                            <strong>
-                              {i.remaining !== "0"
-                                ? `待买 ${format(i.remaining, i.unit)}`
-                                : i.purchased !== "0"
-                                  ? "已购买"
-                                  : "库存充足"}
-                            </strong>
-                          </div>
-                        )}
                         <div className="row-actions">
-                          {preferences.inventoryMode === "rough" ? (
-                            <label className="shopping-check-target">
-                              <input
-                                type="checkbox"
-                                className="purchase-check"
-                                aria-label={`购买完成：${i.name}`}
-                                checked={
-                                  i.remaining === "0" &&
-                                  i.purchased !== "0" &&
-                                  Number(i.unreceived) === 0
-                                }
-                                disabled={
-                                  disabled ||
-                                  (i.remaining === "0" &&
-                                    Number(i.unreceived) === 0)
-                                }
-                                onChange={async () => {
-                                  await mutate(
-                                    {
-                                      type: "purchase_level_shopping",
-                                      line_id: i.id,
-                                      expected_version: i.version,
-                                      ingredient_id: i.ingredientId,
-                                      unit: i.unit,
-                                      week_start: i.weekStart,
-                                    },
-                                    (s) => s,
-                                    "已购买并入库",
-                                  );
-                                }}
-                              />
-                            </label>
-                          ) : (
-                            <button
-                              disabled={disabled || i.remaining === "0"}
-                              onClick={() => setForm({ kind: "buy", line: i })}
-                            >
-                              购买
-                            </button>
-                          )}
+                          <label className="shopping-check-target">
+                            <input
+                              type="checkbox"
+                              className="purchase-check"
+                              aria-label={`购买完成：${i.name}`}
+                              checked={
+                                i.remaining === "0" &&
+                                i.purchased !== "0" &&
+                                Number(i.unreceived) === 0
+                              }
+                              disabled={
+                                disabled ||
+                                (i.remaining === "0" &&
+                                  Number(i.unreceived) === 0)
+                              }
+                              onChange={async () => {
+                                await mutate(
+                                  {
+                                    type: "purchase_level_shopping",
+                                    line_id: i.id,
+                                    expected_version: i.version,
+                                    ingredient_id: i.ingredientId,
+                                    unit: i.unit,
+                                    week_start: i.weekStart,
+                                  },
+                                  (s) => s,
+                                  "已购买并入库",
+                                );
+                              }}
+                            />
+                          </label>
                           <button
                             disabled={disabled}
                             aria-label={`删除${i.name}`}
@@ -661,10 +506,8 @@ export default function NativeShopping() {
                 try {
                   await navigator.clipboard.writeText(
                     [
-                      ...visible.map((i) =>
-                        rough
-                          ? `${i.name}：${shoppingDescription(i)}`
-                          : `${i.name}：待买 ${format(i.remaining, i.unit)}，已购买 ${format(i.purchased, i.unit)}`,
+                      ...visible.map(
+                        (i) => `${i.name}：${shoppingDescription(i)}`,
                       ),
                       ...supplies(state)
                         .filter((s) => s.missing)
@@ -689,40 +532,22 @@ export default function NativeShopping() {
           onClose={() => setDetail(null)}
         >
           <div className="shopping-detail">
-            {(detail.unreceived !== "0" ||
-              (detail.source === "manual" && detail.purchased === "0")) && (
+            {detail.source === "manual" && detail.purchased === "0" && (
               <div className="actions">
-                {detail.unreceived !== "0" && (
-                  <button
-                    disabled={disabled}
-                    onClick={() => {
-                      setDetail(null);
-                      setForm({ kind: "receive", line: detail });
-                    }}
-                  >
-                    完善信息
-                  </button>
-                )}
-                {detail.source === "manual" && detail.purchased === "0" && (
-                  <button
-                    disabled={disabled}
-                    onClick={() => {
-                      setDetail(null);
-                      setForm({ kind: "manual", line: detail });
-                    }}
-                  >
-                    编辑项目
-                  </button>
-                )}
+                <button
+                  disabled={disabled}
+                  onClick={() => {
+                    setDetail(null);
+                    setForm({ kind: "manual", line: detail });
+                  }}
+                >
+                  编辑项目
+                </button>
               </div>
             )}
             <section>
-              <h3>需求量</h3>
-              <p>
-                总需 {format(detail.required, detail.unit)} · 库存{" "}
-                {format(detail.covered, detail.unit)} · 仍缺{" "}
-                {format(detail.remaining, detail.unit)}
-              </p>
+              <h3>食材需求</h3>
+              <p>{shoppingDescription(detail)}</p>
 
               {detail.hidden && <p className="hint">已忽略本周需求</p>}
             </section>
@@ -765,16 +590,6 @@ export default function NativeShopping() {
       )}
       {form?.kind === "manual" && (
         <ManualForm line={form.line} onClose={() => setForm(null)} />
-      )}
-      {form?.kind === "buy" && form.line && (
-        <PurchaseForm
-          line={form.line}
-          receive={false}
-          onClose={() => setForm(null)}
-        />
-      )}
-      {form?.kind === "receive" && form.line && (
-        <PurchaseForm line={form.line} receive onClose={() => setForm(null)} />
       )}
       {form?.kind === "remove" && form.line && (
         <Modal title="删除清单项目？" onClose={() => setForm(null)}>

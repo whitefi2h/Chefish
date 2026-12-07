@@ -298,175 +298,7 @@ async function shoppingIPC(
   if (showPurchased && fail !== "forecast")
     await page.getByRole("checkbox", { name: "显示已买" }).check();
 }
-for (const [width, height] of [
-  [1280, 800],
-  [1440, 900],
-  [1920, 1080],
-])
-  test(`native shopping and partial receipt layout ${width}`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height });
-    await shoppingIPC(page);
-    const beef = page
-      .locator(".shopping-row")
-      .filter({ has: page.getByText("牛肉", { exact: true }) });
-    await expect(beef).toContainText("总需 550 g · 库存 400 g · 仍缺 100 g");
-    const purchased = page
-      .locator(".shopping-row")
-      .filter({ hasText: "三文鱼" });
-    await expect(purchased).toContainText("总需 100 g · 库存 0 g · 仍缺 0 g");
-    await expect(purchased).toContainText("已购买");
-    await expect(
-      purchased.getByRole("button", { name: "购买", exact: true }),
-    ).toBeDisabled();
-    await expect(
-      page.locator(".shopping-row").filter({ hasText: "三文鱼" }),
-    ).not.toContainText("超过当前缺口");
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    ).toBe(true);
-    await expect(
-      page.locator(".shopping-summary .shopping-stats > div"),
-    ).toHaveCount(3);
-    await expect(page.getByText("采购之前，先看冰箱")).toHaveCount(0);
-    const listBox = await page.locator(".shopping-list").boundingBox();
-    const summaryBox = await page.locator(".shopping-summary").boundingBox();
-    expect(Math.abs(listBox!.y - summaryBox!.y)).toBeLessThanOrEqual(1);
-    await expect(page.getByRole("region", { name: "采购项目" })).toHaveCount(1);
-    await expect(page.locator(".shopping-list h2")).toHaveText("购物清单 4");
-    await expect(
-      page.locator(".shopping-row .shopping-title > strong"),
-    ).toHaveText(["牛肉", "口蘑", "三文鱼", "大米"]);
-    await expect(page.getByRole("main")).not.toContainText("累计已买");
-    await expect(page.getByRole("main")).not.toContainText("入库");
-    await expect(page.getByText("需核对", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("用量待核对", { exact: true })).toHaveCount(0);
-    expect(
-      await beef
-        .locator(".shopping-name small")
-        .first()
-        .evaluate((e) => parseFloat(getComputedStyle(e).fontSize)),
-    ).toBeGreaterThanOrEqual(12);
-    const controlSizes = await page
-      .getByRole("main")
-      .locator(".week-controls:visible")
-      .evaluate((e) =>
-        [...e.querySelectorAll("button,input")].map(
-          (el) => el.getBoundingClientRect().height,
-        ),
-      );
-    expect(
-      Math.max(...controlSizes) - Math.min(...controlSizes),
-    ).toBeLessThanOrEqual(1);
-    const controlFonts = await page
-      .getByRole("main")
-      .locator(".week-controls:visible")
-      .evaluate((e) =>
-        [...e.querySelectorAll("button,input")].map(
-          (el) => getComputedStyle(el).fontSize,
-        ),
-      );
-    expect(new Set(controlFonts).size).toBe(1);
-    await expect(
-      page.getByRole("button", { name: "详情", exact: true }),
-    ).toHaveCount(0);
-    const columns = await page.locator(".shopping-row").evaluateAll((rows) =>
-      rows.map((row) =>
-        [...row.querySelectorAll(".row-actions button")].map((button) => {
-          const r = button.getBoundingClientRect();
-          return { x: r.x, width: r.width, height: r.height };
-        }),
-      ),
-    );
-    for (const row of columns) {
-      expect(row).toHaveLength(2);
-      expect(row[0].x).toBeCloseTo(columns[0][0].x, 0);
-      expect(row[1].x).toBeCloseTo(columns[0][1].x, 0);
-      expect(row[0].height).toEqual(row[1].height);
-    }
-    await page.screenshot({
-      path: `docs/screenshots/shopping-polish/${width}-shopping.png`,
-      fullPage: true,
-    });
-    expect(
-      await beef.boundingBox().then((box) => box!.height),
-    ).toBeLessThanOrEqual(90);
-    await expect(beef).not.toContainText("香煎牛排");
-    await expect(beef).not.toContainText("购买记录");
-    await beef.click({ button: "right" });
-    const detail = page.getByRole("dialog", { name: "采购详情 · 牛肉" });
-    await expect(detail).toContainText("2026-10-19 晚餐 · 香煎牛排");
-    await expect(detail).toContainText("购买 70 g");
-    await expect(
-      detail.getByRole("heading", { name: "用于", exact: true }),
-    ).toBeVisible();
-    await page.screenshot({
-      path: `docs/screenshots/shopping-polish/${width}-detail.png`,
-    });
-    await page.keyboard.press("Escape");
-    await expect(detail).toBeVisible();
-    await detail.getByRole("button", { name: "完善信息", exact: true }).click();
-    await expect(page.getByLabel("购买到期日期")).toHaveValue("");
-    await page.getByLabel("本次购买数量").fill("20");
-    await page.getByLabel("购买储存位置").selectOption("冷冻");
-    const body = page.getByRole("dialog").locator(".dialog-body");
-    expect(await body.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
-      true,
-    );
-    await page.screenshot({
-      path: `docs/screenshots/shopping-polish/${width}-legacy.png`,
-    });
-    await page.getByRole("button", { name: "保存购买信息" }).click();
-    await beef.getByRole("button", { name: "购买" }).click();
-    await expect(page.getByLabel("购买到期日期")).toHaveValue("");
-    await page.getByLabel("本次购买数量").fill("10");
-    await page.getByLabel("购买储存位置").selectOption("常温");
-    await page.screenshot({
-      path: `docs/screenshots/shopping-polish/${width}-purchase.png`,
-    });
-    await page.getByRole("button", { name: "确认购买" }).click();
-    await expect(beef).not.toContainText("累计已买");
-    await expect(beef).toContainText("待买 90 g");
-    await page.getByRole("button", { name: "更新计划需求" }).click();
-    await expect(beef).not.toContainText("累计已买");
-    await page.reload();
-    await page.getByLabel("查看指定周").fill("2026-10-19");
-    await page
-      .getByRole("navigation")
-      .getByRole("button", { name: "采购清单" })
-      .click();
-  });
-for (const fail of ["buy", "receive"] as const)
-  test(`native shopping ${fail} failure retains exact draft`, async ({
-    page,
-  }) => {
-    await shoppingIPC(page, fail);
-    const beef = page
-      .locator(".shopping-row")
-      .filter({ has: page.getByText("牛肉", { exact: true }) });
-    if (fail === "receive") await beef.click({ button: "right" });
-    await (fail === "receive" ? page.getByRole("dialog") : beef)
-      .getByRole("button", {
-        name: fail === "buy" ? "购买" : "完善信息",
-        exact: true,
-      })
-      .click();
-    const field = page.getByLabel(
-      fail === "buy" ? "本次购买数量" : "本次购买数量",
-    );
-    await field.fill("0.123456");
-    await page
-      .getByRole("button", {
-        name: fail === "buy" ? "确认购买" : "保存购买信息",
-      })
-      .click();
-    await expect(page.locator(".toast")).toContainText("写入失败");
-    await expect(field).toHaveValue("0.123456");
-    await expect(beef).toContainText("待买 100 g");
-  });
+
 test("native forecast failure is explicit and does not fabricate covered needs", async ({
   page,
 }) => {
@@ -501,41 +333,6 @@ test("native manual items remain visible across weeks and memo saves", async ({
   await expect(page.getByLabel("采购备忘")).toHaveValue("记得带购物袋");
 });
 
-test("new household purchase confirms quantity and storage in one action", async ({
-  page,
-}) => {
-  await shoppingIPC(page);
-  const rice = page
-    .locator(".shopping-row")
-    .filter({ has: page.getByText("大米", { exact: true }) });
-  await expect(rice.getByRole("button", { name: "完善信息" })).toHaveCount(0);
-  await rice.getByRole("button", { name: "购买", exact: true }).click();
-  await page.getByLabel("本次购买数量").fill("1000");
-  await page.getByLabel("购买储存位置").selectOption("常温");
-  await expect(page.getByLabel("购买到期日期")).toHaveValue("");
-  await page.getByRole("button", { name: "确认购买" }).click();
-  await expect(rice).toContainText("已购买");
-  await expect(
-    page.locator(".shopping-row .shopping-title > strong"),
-  ).toHaveText(["牛肉", "口蘑", "三文鱼", "大米"]);
-  await expect(rice.getByRole("button", { name: "完善信息" })).toHaveCount(0);
-  await expect(
-    rice.getByRole("button", { name: "购买", exact: true }),
-  ).toBeDisabled();
-  const commands = await page.evaluate(
-    () =>
-      (window as unknown as { shoppingCommands: Record<string, unknown>[] })
-        .shoppingCommands,
-  );
-  expect(commands).toHaveLength(1);
-  expect(commands[0]).toMatchObject({
-    type: "purchase_shopping",
-    quantity: "1000",
-    location: "常温",
-    expires: null,
-  });
-});
-
 test("purchased rows can be removed and keyboard opens details", async ({
   page,
 }) => {
@@ -560,10 +357,9 @@ test("purchased rows can be removed and keyboard opens details", async ({
     name: "采购项目 · 大米",
     exact: true,
   });
-  await rice.getByRole("button", { name: "购买", exact: true }).click();
-  await page.getByRole("button", { name: "确认购买" }).click();
+  await rice.getByRole("checkbox", { name: "购买完成：大米" }).check();
   await expect(
-    rice.getByRole("button", { name: "购买", exact: true }),
+    rice.getByRole("checkbox", { name: "购买完成：大米" }),
   ).toBeDisabled();
   await rice.getByRole("button", { name: "删除大米" }).click();
   await page.getByRole("button", { name: "确认删除" }).click();
@@ -630,32 +426,6 @@ test("shopping reminder with four missing seasonings stays compact", async ({
     path: "docs/screenshots/ui-alignment/after/home-four-seasonings.png",
     fullPage: true,
   });
-});
-
-test("shopping rounds presentation to one decimal while purchase input retains precision", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await shoppingIPC(page, "", false, false, true);
-  const carrot = page.locator(".shopping-row").filter({ hasText: "胡萝卜" });
-  await expect(carrot).toContainText("总需 0.7 个 · 库存 0 个 · 仍缺 0.7 个");
-  await expect(carrot).toContainText("待买 0.7 个");
-  await expect(
-    page.locator(".shopping-row").filter({ hasText: "大米" }),
-  ).toContainText("待买 191.7 g");
-  await expect(page.getByRole("main")).not.toContainText("66666");
-  await page.screenshot({
-    path: "docs/screenshots/onboarding/shopping-one-decimal.png",
-    fullPage: true,
-  });
-  await carrot.click({ button: "right" });
-  await expect(page.getByRole("dialog")).not.toContainText("66666");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "关闭面板" })
-    .click();
-  await carrot.getByRole("button", { name: "购买", exact: true }).click();
-  await expect(page.getByLabel("本次购买数量")).toHaveValue("0.666668");
 });
 
 test("rough shopping groups dish quantities and accepts a name-only manual item", async ({

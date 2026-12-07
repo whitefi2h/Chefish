@@ -31,6 +31,7 @@ fn label(kind: &str) -> &str {
         "set_ingredient_image" => "更换食材图片",
         "favorite" => "收藏菜谱",
         "inspiration" => "调整周灵感",
+        "set_week_meal" => "调整每周餐次",
         "save_categories" | "add_category" | "rename_category" | "remove_category"
         | "move_category" | "assign_category" => "调整分类",
         "create_note" | "edit_note" | "delete_note" => "编辑厨房手记",

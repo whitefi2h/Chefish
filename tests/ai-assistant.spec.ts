@@ -70,6 +70,24 @@ async function stub(page: Page, failure = "") {
           }
           if (name === "kitchen_ai_route") {
             target.aiCalls.push(args);
+            if (failure === "workshop")
+              return {
+                action: "recipe_draft",
+                message: "盐的用量请确认。",
+                draft: {
+                  name: args.recipeWorkshopDraft ? "改良番茄汤" : "自创番茄汤",
+                  minutes: 15,
+                  servings: 2,
+                  category: "未分类",
+                  tagIds: null,
+                  subtitle: "",
+                  seasoning: "",
+                  steps: ["将番茄切块。", "加入清水煮熟。"],
+                  stepTitles: ["备料", "煮汤"],
+                  ingredients: [{ name: "番茄", quantity: "300", unit: "g" }],
+                  textIngredients: [{ name: "盐", amountText: "待确认" }],
+                },
+              };
             if (failure === "local-receipt")
               return {
                 action: "operate",
@@ -323,10 +341,10 @@ test("web importer falls back to source preview and keeps the model toggle inlin
       exact: true,
     }),
   ).toBeVisible();
-  const toggle = page.getByLabel("用模型整理食材和步骤");
+  const toggle = page.getByLabel("用模型整理下厨房菜谱");
   const check = await toggle.boundingBox();
   const label = await page
-    .getByText("用模型整理食材和步骤", { exact: true })
+    .getByText("用模型整理下厨房菜谱", { exact: true })
     .boundingBox();
   expect(
     Math.abs(check!.y + check!.height / 2 - (label!.y + label!.height / 2)),
@@ -595,4 +613,45 @@ test("dated local receipt shows its date without a configured model", async ({
   await expect(
     page.getByRole("button", { name: "同意并执行", exact: true }),
   ).toBeVisible();
+});
+
+test("recipe workshop keeps a draft in the conversation and opens the regular editor", async ({
+  page,
+}) => {
+  await stub(page, "workshop");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto("/");
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /我的菜谱/ })
+    .click();
+  const developRecipe = page.getByRole("button", { name: "研发菜谱" });
+  const recipeActions = developRecipe.locator("..");
+  await expect(recipeActions.getByRole("button")).toHaveCount(3);
+  const actionTops = await recipeActions
+    .getByRole("button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().top),
+    );
+  expect(new Set(actionTops).size).toBe(1);
+  await developRecipe.click();
+  const composer = page.getByLabel("对厨房助手说");
+  await expect(composer).toHaveValue(/研发一道自创菜谱/);
+  await composer.fill("番茄300克切块，加水煮熟，盐的用量待确认。");
+  await composer.press("Enter");
+  await expect(page.getByRole("heading", { name: "自创番茄汤" })).toBeVisible();
+  await composer.fill("帮我改一个菜名");
+  await composer.press("Enter");
+  await expect(page.getByRole("heading", { name: "改良番茄汤" })).toBeVisible();
+  await page.getByRole("button", { name: "编辑自创菜谱" }).last().click();
+  await expect(page.getByLabel("步骤1做法")).toHaveValue("将番茄切块。");
+  await expect(page.getByLabel("食材1用量")).toHaveValue("300 g");
+  await expect(page.getByLabel("食材2用量")).toHaveValue("待确认");
+  await page.getByRole("button", { name: "保存菜谱", exact: true }).click();
+  const commands = await page.evaluate(
+    () => (window as unknown as { savedCommands: unknown[] }).savedCommands,
+  );
+  expect(commands).toMatchObject([
+    { command: { type: "create_recipe", draft: { name: "改良番茄汤" } } },
+  ]);
 });

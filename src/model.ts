@@ -32,7 +32,7 @@ export function weekLabel(start: string) {
   const end = shiftDate(start, 6);
   return `${start.replaceAll("-", " / ")} — ${end.replaceAll("-", " / ")}`;
 }
-export type MealTime = (typeof MEALS)[number];
+export type MealTime = string;
 export type Category = string;
 export type Location = "冷藏" | "冷冻" | "常温" | "未指定";
 export interface Ingredient {
@@ -117,7 +117,12 @@ export interface InventoryEvent {
 }
 export interface CookingResult {
   record?: string;
-  consumptions?: { name: string; quantity: string; unit: string; stockLevel?: number | null }[];
+  consumptions?: {
+    name: string;
+    quantity: string;
+    unit: string;
+    stockLevel?: number | null;
+  }[];
   id: string;
   date: string;
   servings: number;
@@ -182,6 +187,7 @@ export interface DemoState {
   recipes: Recipe[];
   inspiration: string[];
   inspirationWeeks?: Record<string, string[]>;
+  weekMeals?: Record<string, Record<string, boolean>>;
   recipeCategories: string[];
   ingredientCategories: string[];
   ingredients: Ingredient[];
@@ -318,7 +324,11 @@ export function putMeal(
   if (
     !s.recipes.some((r) => r.id === recipeId) ||
     !validDate(day) ||
-    !MEALS.includes(meal) ||
+    !(
+      MEALS.some((name) => name === meal) ||
+      s.weekMeals?.[weekOf(day)]?.[meal] === true ||
+      s.plans.some((p) => p.id === moveId && p.day === day && p.meal === meal)
+    ) ||
     !Number.isFinite(servings) ||
     servings < 1 ||
     servings > 12

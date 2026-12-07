@@ -415,6 +415,14 @@ small,
   font-size: 14px;
   margin-top: 7px;
 }
+.recipe-library-heading {
+  flex-wrap: wrap;
+}
+.recipe-library-heading > .actions {
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
 .page-title-row {
   display: flex;
   align-items: center;
@@ -637,6 +645,10 @@ small,
 }
 .meal-label strong {
   font-size: 12px;
+  max-width: 100%;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 .meal-label small {
   font-size: 9px;
@@ -670,6 +682,10 @@ small,
   color: var(--primary);
   background: var(--primary-soft);
   border-color: var(--primary-border);
+}
+.slot-add > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .planned-card {
   --plan-image-height: 64px;
@@ -2557,7 +2573,7 @@ td button > svg {
   .page-heading {
     align-items: flex-start;
   }
-  .page-heading > .actions {
+  .page-heading:not(.recipe-library-heading) > .actions {
     max-width: 300px;
     justify-content: flex-end;
   }
@@ -3394,6 +3410,21 @@ td button > svg {
   max-height: 220px;
   object-fit: cover;
   border-radius: 10px;
+}
+
+.recipe-site-results {
+  display: grid;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 2px;
+  margin: 0;
+  list-style: none;
+}
+
+.recipe-site-results button {
+  width: 100%;
+  text-align: left;
 }
 
 .recipe-image-repair {
@@ -4948,6 +4979,45 @@ td button > svg {
   color: var(--primary);
   border-color: var(--primary-border);
   background: var(--primary-soft);
+}
+.planner-heading .planner-meal-settings {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dialog.week-meal-dialog {
+  max-width: 460px;
+}
+.week-meal-options {
+  display: grid;
+  gap: 8px;
+}
+.form-stack .week-meal-option {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.week-meal-option input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+}
+.inspiration-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.inspiration-popover button {
+  white-space: nowrap;
 }
 .home-agenda {
   display: grid;

@@ -48,7 +48,7 @@ pub fn context(conn: &Connection, week: Option<&str>) -> Result<Value> {
     let week = context_week(conn, week, &today)?;
     let mut snapshot = db::snapshot(conn)?;
     snapshot.as_object_mut().unwrap().remove("preferences");
-    let preferences = db::preferences::load(conn)?;
+    let preferences = db::preferences::for_kitchen(conn)?;
     if let Some(lots)=snapshot["lots"].as_array_mut() {
         lots.retain(|lot|lot["stockPresent"]!=false);
         for lot in lots {
@@ -96,7 +96,7 @@ pub fn routing_context(conn: &Connection, week: Option<&str>) -> Result<Value> {
         [],
         |row| row.get(0),
     )?;
-    let preferences = db::preferences::load(conn)?;
+    let preferences = db::preferences::for_kitchen(conn)?;
     let mut recipes = conn.prepare(
         "SELECT substr(v.name,1,36) FROM recipes r JOIN recipe_revisions v ON v.id=r.current_revision_id WHERE r.archived=0 ORDER BY r.rowid DESC LIMIT 12",
     )?;
@@ -240,7 +240,8 @@ pub fn receipt_proposal(
         return Ok(None);
     };
     let rough = db::measurement::rough(conn)?;
-    if rough && items.iter().any(|item| item.amount.is_some()) {
+    let levels_only = db::measurement::levels_only(conn)?;
+    if rough && !levels_only && items.iter().any(|item| item.amount.is_some()) {
         return Ok(None);
     }
     let today = db::shopping::local_today(conn)?;
@@ -259,7 +260,7 @@ pub fn receipt_proposal(
         )})));
     }
     let commands = items.iter().map(|&ReceiptItem { name, amount }| {
-        if let Some((quantity, unit)) = amount {
+        if let Some((quantity, unit)) = amount.filter(|_| !levels_only) {
             json!({"type":"receive_lot","draft":{"name":name,"category":"自动分类","quantity":quantity,"unit":unit,"location":"未指定","received":received,"expires":null,"precision":"exact"}})
         } else {
             json!({"type":"receive_level_lot","name":name,"category":"自动分类","level":1,"received":received})
@@ -605,10 +606,13 @@ pub fn read_for_chat(conn: &Connection, request: &Value) -> Result<Value> {
                  WHERE p.removed=0 AND p.day>=?1 AND p.day<date(?1,'+7 days')
                  ORDER BY p.day,p.meal,p.sort_order,p.rowid",
             )?;
-            let rows = stmt.query_map([week_start], |r| {
+            let rows = stmt.query_map([&week_start], |r| {
                 Ok(json!({"id":r.get::<_,String>(0)?,"day":r.get::<_,String>(1)?,"meal":r.get::<_,String>(2)?,"name":r.get::<_,String>(3)?,"servings":r.get::<_,i64>(4)?,"version":r.get::<_,i64>(5)?,"recipeId":r.get::<_,Option<String>>(6)?,"recipeRevisionId":r.get::<_,Option<String>>(7)?,"completed":r.get::<_,bool>(8)?}))
             })?.collect::<std::result::Result<Vec<_>,_>>()?;
-            Ok(page(rows, offset))
+            let mut result = page(rows, offset);
+            result["extraMeals"] = limit_record(json!(db::planner::meals_for_week(conn, &week_start)?
+                .into_iter().filter_map(|(name, enabled)| enabled.then_some(name)).collect::<Vec<_>>()));
+            Ok(result)
         }
         Lookup::Notes { id, offset } => {
             let mut stmt = conn.prepare("SELECT id,recipe_revision_id,date,note FROM cooking_notes WHERE recipe_id=?1 ORDER BY rowid DESC")?;
@@ -651,7 +655,7 @@ pub fn read_for_chat(conn: &Connection, request: &Value) -> Result<Value> {
         Lookup::Kitchen { section, offset } => {
             match section.as_str() {
                 "preferences" => {
-                    let p = db::preferences::load(conn)?;
+                    let p = db::preferences::for_kitchen(conn)?;
                     Ok(limit_record(
                         json!({"defaultServings":p.default_servings,"inventoryMode":p.inventory_mode,"taste":p.taste,"restrictions":p.restrictions,"equipment":p.equipment}),
                     ))
@@ -752,6 +756,7 @@ fn label(c: &Command) -> &'static str {
         Command::RestoreRecipe { .. } => "恢复菜谱",
         Command::Favorite { .. } => "调整收藏",
         Command::Inspiration { .. } => "调整周灵感",
+        Command::SetWeekMeal { .. } => "调整每周餐次",
         Command::CreateNote { .. } => "新增手记",
         Command::EditNote { .. } => "编辑手记",
         Command::DeleteNote { .. } => "删除手记",
@@ -1082,6 +1087,9 @@ pub fn prepare(
     let mut sandbox = Connection::open_in_memory()?;
     Backup::new(conn, &mut sandbox)?.run_to_completion(100, Duration::from_millis(0), None)?;
     sandbox.execute_batch("PRAGMA foreign_keys=ON;")?;
+    if db::measurement::levels_only(conn)? {
+        db::measurement::enable_levels_only(&sandbox)?;
+    }
     let request = Uuid::new_v4().to_string();
     let command = Command::Batch {
         expected_revision: expected.into(),

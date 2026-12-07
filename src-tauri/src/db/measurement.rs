@@ -10,7 +10,19 @@ pub struct LevelChange {
     pub level: i64,
 }
 pub fn rough(conn: &Connection) -> Result<bool> {
-    Ok(preferences::load(conn)?.inventory_mode == "rough")
+    Ok(levels_only(conn)? || preferences::load(conn)?.inventory_mode == "rough")
+}
+// The live kitchen uses this policy even after a backup replaces the main database.
+pub fn enable_levels_only(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS levels_only_inventory(policy INTEGER)")?;
+    Ok(())
+}
+pub fn levels_only(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_temp_master WHERE name='levels_only_inventory')",
+        [],
+        |row| row.get(0),
+    )?)
 }
 pub fn get(conn: &Connection, lot: &str) -> Result<Option<Value>> {
     if conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 19 {
@@ -91,6 +103,25 @@ pub fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_kitchen_keeps_legacy_quantities_but_only_allows_stock_levels() {
+        let path = std::env::temp_dir().join(format!("chefish-level-only-{}.sqlite3", id()));
+        let mut legacy = super::super::open(&path).unwrap();
+        let today = shopping::local_today(&legacy).unwrap();
+        let receipt = json!({"type":"receive_lot","draft":{"name":"番茄","category":"自动分类","quantity":"350","unit":"g","location":"冷藏","received":today,"expires":null,"precision":"exact"}});
+        run(&mut legacy, receipt.clone());
+        drop(legacy);
+        let mut live = super::super::open_current(&path).unwrap();
+        assert!(rough(&live).unwrap());
+        let lot = inventory_rows(&live).unwrap().remove(0);
+        assert_eq!(lot["quantity"], "350");
+        assert_eq!(lot["stockPresent"], true);
+        assert_eq!(execute(&mut live, &id(), serde_json::from_value(receipt).unwrap()).unwrap_err().code, "MEASUREMENT_REMOVED");
+        run(&mut live, json!({"type":"set_stock_level","change":{"lot_id":lot["id"],"expected_version":lot["version"],"level":2}}));
+        assert_eq!(inventory_rows(&live).unwrap()[0]["level"], 2);
+        let amount: String = live.query_row("SELECT amount_decimal FROM inventory_lots", [], |row| row.get(0)).unwrap();
+        assert_eq!(amount, "350");
+    }
     fn kitchen() -> Connection {
         let path = std::env::temp_dir().join(format!("chefish-level-{}.sqlite3", id()));
         let mut c = super::super::open(&path).unwrap();

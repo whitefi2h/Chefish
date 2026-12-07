@@ -86,10 +86,17 @@ test("create recipe, share inspiration from list and detail, arrange outside ins
     .click();
   await page.getByRole("button", { name: "移出周灵感家常西兰花" }).click();
   await page
+    .getByRole("button", { name: "加入周灵感家常西兰花" })
+    .click({ button: "right" });
+  await page.getByRole("button", { name: "添加到下周灵感" }).click();
+  await page
     .getByRole("navigation")
     .getByRole("button", { name: "每周菜单" })
     .click();
   await expect(page.locator(".pool-row")).not.toContainText("家常西兰花");
+  await page.getByRole("button", { name: "下一周", exact: true }).click();
+  await expect(page.locator(".pool-row")).toContainText("家常西兰花");
+  await page.getByRole("button", { name: "返回本周" }).click();
   await page.getByRole("button", { name: "安排一餐", exact: true }).click();
   await page.getByLabel("选择菜谱").selectOption({ label: "家常西兰花" });
   await page.getByRole("button", { name: "确认安排", exact: true }).click();
@@ -112,6 +119,48 @@ test("create recipe, share inspiration from list and detail, arrange outside ins
     page.locator(".shopping-row").filter({ hasText: "西兰花" }),
   ).toContainText("100 g");
 });
+test("extra meals are enabled per week and hiding a meal preserves its dishes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "每周菜单" })
+    .click();
+  await page.getByRole("button", { name: "餐次设置" }).click();
+  const settings = page.getByRole("dialog", { name: "每周餐次" });
+  await settings.getByRole("checkbox", { name: "下午茶" }).check();
+  await settings.getByLabel("自定义餐次名称").fill("散步后加餐");
+  await settings.getByRole("button", { name: "添加并开启" }).click();
+  await expect(
+    settings.getByRole("checkbox", { name: "散步后加餐" }),
+  ).toBeChecked();
+  await settings.getByRole("button", { name: "关闭面板" }).click();
+  const slot = page.getByRole("button", { name: "安排10-18散步后加餐" });
+  await expect(slot).toHaveText("安排散步后加餐");
+  await slot.click();
+  await expect(page.getByLabel("餐次", { exact: true })).toHaveValue(
+    "散步后加餐",
+  );
+  await page.getByRole("button", { name: "确认安排" }).click();
+  const meal = page.locator('[data-slot="2026-10-18|散步后加餐"]');
+  await expect(meal.locator(".planned-card")).toHaveCount(1);
+  await page.getByRole("button", { name: "下一周", exact: true }).click();
+  await page.getByRole("button", { name: "餐次设置" }).click();
+  await expect(
+    settings.getByRole("checkbox", { name: "散步后加餐" }),
+  ).not.toBeChecked();
+  await expect(
+    settings.getByRole("checkbox", { name: "下午茶" }),
+  ).not.toBeChecked();
+  await settings.getByRole("button", { name: "关闭面板" }).click();
+  await page.getByRole("button", { name: "返回本周" }).click();
+  await page.getByRole("button", { name: "餐次设置" }).click();
+  await settings.getByRole("checkbox", { name: "散步后加餐" }).uncheck();
+  await expect(meal).toHaveCount(0);
+  await settings.getByRole("checkbox", { name: "散步后加餐" }).check();
+  await expect(meal.locator(".planned-card")).toHaveCount(1);
+});
 test("JSON file import validates then previews before confirmation", async ({
   page,
 }) => {
@@ -121,6 +170,7 @@ test("JSON file import validates then previews before confirmation", async ({
     .getByRole("button", { name: "我的菜谱" })
     .click();
   await page.getByRole("button", { name: "导入菜谱", exact: true }).click();
+  await page.getByRole("button", { name: "JSON", exact: true }).click();
   await page.getByLabel("菜谱 JSON").fill('{"name":"broken"}');
   await page.getByRole("button", { name: "预览导入" }).click();
   await expect(page.getByRole("alert")).toBeVisible();

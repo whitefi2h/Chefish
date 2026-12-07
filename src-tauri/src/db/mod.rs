@@ -13,7 +13,7 @@ mod shelf_life;
 pub use inventory::{events_for_lot as inventory_events_for_lot, lots as inventory_rows};
 pub use inventory::update_snapshot as inventory_update;
 mod library;
-mod planner;
+pub(crate) mod planner;
 pub mod preferences;
 pub mod recipe_tags;
 pub mod replication;
@@ -23,7 +23,7 @@ pub mod steward;
 pub mod sync;
 pub mod undo;
 pub mod weekly_inspiration;
-pub const CURRENT_SCHEMA: i64 = 19;
+pub const CURRENT_SCHEMA: i64 = 20;
 use inventory::InventoryDraft;
 
 #[derive(Debug, Serialize)]
@@ -332,6 +332,11 @@ pub enum Command {
         #[serde(default)]
         week_start: Option<String>,
     },
+    SetWeekMeal {
+        week_start: String,
+        name: String,
+        enabled: bool,
+    },
     SaveCategories {
         kind: String,
         expected_revision: String,
@@ -379,6 +384,11 @@ pub fn open(path: &Path) -> Result<Connection> {
     migrate(&mut connection, path)?;
     sync::initialize(&connection)?;
     Ok(connection)
+}
+pub fn open_current(path: &Path) -> Result<Connection> {
+    let conn = open(path)?;
+    measurement::enable_levels_only(&conn)?;
+    Ok(conn)
 }
 fn migrate(connection: &mut Connection, path: &Path) -> Result<()> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -674,6 +684,26 @@ fn migrate(connection: &mut Connection, path: &Path) -> Result<()> {
         tx.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES(19)", [])?;
         tx.pragma_update(None,"user_version",19)?;
         tx.commit()?;
+    }
+    if version < 20 {
+        if version != 0 {
+            connection.backup("main", path.with_extension(format!("pre-v20-{}.sqlite3", id())), None)?;
+        }
+        connection.pragma_update(None, "foreign_keys", false)?;
+        let migrated = (|| -> Result<()> {
+            let tx = connection.transaction()?;
+            tx.execute_batch(include_str!("../../migrations/0020_custom_meals.sql"))?;
+            let invalid = tx.query_row("PRAGMA foreign_key_check", [], |_| Ok(())).optional()?;
+            if invalid.is_some() {
+                return Err(error("DATABASE_ERROR", "餐次升级校验失败"));
+            }
+            tx.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES(20)", [])?;
+            tx.pragma_update(None, "user_version", 20)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        connection.pragma_update(None, "foreign_keys", true)?;
+        migrated?;
     }
     Ok(())
 }
@@ -1020,6 +1050,14 @@ fn execute_named(
     Ok(())
 }
 fn apply(tx: &Transaction, command: Command) -> Result<()> {
+    if measurement::levels_only(tx)?
+        && (matches!(&command, Command::ReceiveLot { .. } | Command::EditLot { .. }
+            | Command::CompleteCooking { .. } | Command::PurchaseShopping { .. }
+            | Command::ReceiveShopping { .. })
+            || matches!(&command, Command::ChangeLot { operation, .. } if operation != "move"))
+    {
+        return Err(error("MEASUREMENT_REMOVED", "库存按档位记录，请使用当前库存和采购操作"));
+    }
     let reset_estimates = match &command {
         Command::ChangeLot {
             lot_id, operation, ..
@@ -1396,6 +1434,9 @@ fn apply(tx: &Transaction, command: Command) -> Result<()> {
             enabled,
             week_start,
         } => weekly_inspiration::set(tx, &recipe_id, enabled, week_start)?,
+        Command::SetWeekMeal { week_start, name, enabled } => {
+            planner::set_week_meal(tx, &week_start, &name, enabled)?;
+        }
         Command::SaveCategories {
             kind,
             expected_revision,
@@ -1581,10 +1622,11 @@ fn snapshot_inner(conn: &Connection) -> Result<Value> {
     )?;
     let mut result = json!({"recipes":recipes,"recipeCategories":strings(conn,"SELECT name FROM categories WHERE kind='recipe' ORDER BY sort_order,rowid")?,"ingredientCategories":strings(conn,"SELECT name FROM categories WHERE kind='ingredient' ORDER BY sort_order,rowid")?,"ingredients":ingredients,"favorites":strings(conn,"SELECT f.recipe_id FROM favorite_recipes f JOIN recipes r ON r.id=f.recipe_id WHERE r.archived=0")?,"inspiration":weekly_inspiration::current(conn)?,"logs":logs,"lots":inventory::visible_lots(conn)?,"inventoryEvents":inventory::events(conn)?,"plans":planner::plans(conn)?,"shopping":[],"memo":conn.query_row("SELECT value FROM app_settings WHERE key='shopping_memo'",[],|r|r.get::<_,String>(0))?,"hiddenNeeds":[],"dataRevision":revision});
     result["inspirationWeeks"] = weekly_inspiration::weeks(conn)?;
+    result["weekMeals"] = json!(planner::week_meals(conn)?);
     result["recipeTags"] = json!(recipe_tags::definitions(conn)?);
     result["archivedRecipes"] = json!(archived);
     result["seasonings"] = seasonings::supplies(conn)?;
-    result["preferences"] = json!(preferences::load(conn)?);
+    result["preferences"] = json!(preferences::for_kitchen(conn)?);
     for (kind, key) in [("ingredient", "ingredients")] {
         if let Some(rows) = result[key].as_array_mut() {
             for row in rows {

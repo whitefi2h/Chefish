@@ -226,6 +226,10 @@ pub struct Route {
     pub query: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub cuisine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<Value>,
     #[serde(default)]
     pub candidate_id: Option<String>,
     #[serde(default)]
@@ -247,6 +251,35 @@ pub(crate) fn route_with(
     mut messages: Value, mut candidates: Value, local: Value,
     complete: impl FnOnce(Value) -> Result<Value>,
 ) -> Result<Route> {
+    let latest_request = messages.as_array()
+        .and_then(|turns| turns.last())
+        .filter(|turn| turn["role"] == "user")
+        .and_then(|turn| turn["content"].as_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let foreign_requested = [
+        "外网", "外文", "英文", "外国", "国外", "海外", "外站", "西餐", "西式",
+        "english-language", "western recipe", "foreign recipe",
+    ].iter().any(|word| latest_request.contains(*word));
+    let xiachufang_excluded = [
+        "不要下厨房", "别用下厨房", "不用下厨房", "不去下厨房", "别去下厨房",
+        "不要用下厨房", "不要去下厨房",
+    ].iter().any(|phrase| latest_request.contains(*phrase));
+    let requested_source = (|| {
+        let mut sites = [
+            ("recipetineats", ["recipetin eats", "recipetineats"]),
+            ("goodfood", ["good food", "goodfood"]),
+            ("giallozafferano", ["giallozafferano", "giallo zafferano"]),
+            ("xiachufang", ["下厨房", "xiachufang"]),
+        ]
+        .into_iter()
+        .filter(|(site, names)| {
+            !(*site == "xiachufang" && xiachufang_excluded)
+                && names.iter().any(|name| latest_request.contains(*name))
+        });
+        let (site, _) = sites.next()?;
+        sites.next().is_none().then_some(site)
+    })();
     if let Some(turns) = messages.as_array_mut() {
         while turns.len() > 1 && turns.iter().map(|turn| turn.to_string().len() + 1).sum::<usize>() > 20_000 {
             turns.remove(0);
@@ -259,11 +292,25 @@ pub(crate) fn route_with(
             }
         }
     }
-    let result = complete(json!({"messages":messages,"candidates":candidates,"local":local}))?;
-    let out: Route = serde_json::from_value(result)
+    let mut result = complete(json!({"messages":messages,"candidates":candidates,"local":local}))?;
+    if result["action"] == "recipe_draft" {
+        let draft = result.get_mut("draft").and_then(Value::as_object_mut)
+            .ok_or_else(|| fail("AI_RESPONSE", "助手未返回可编辑的菜谱草稿"))?;
+        for key in ["source", "media", "tagIds", "allowSourceDuplicate"] {
+            draft.remove(key);
+        }
+        draft.insert("category".into(), json!("未分类"));
+        normalize_ai_ingredients(&mut result)?;
+        let draft: crate::db::RecipeDraft = serde_json::from_value(result["draft"].clone())
+            .map_err(|_| fail("AI_RESPONSE", "自创菜谱草稿格式不正确，请让助手重新整理"))?;
+        crate::db::validate(&draft)?;
+        result["draft"] = json!(draft);
+    }
+    let mut out: Route = serde_json::from_value(result)
         .map_err(|_| fail("AI_RESPONSE", "助手返回格式不正确，请重试"))?;
     if ![
         "search",
+        "recipe_draft",
         "import",
         "none",
         "operate",
@@ -277,6 +324,18 @@ pub(crate) fn route_with(
         || out.message.chars().count() > 3000
     {
         return Err(fail("AI_RESPONSE", "助手返回了不支持的操作"));
+    }
+    if out.action == "search" {
+        let western_dish = out.cuisine.as_deref() == Some("western")
+            || ["意面", "意大利面", "披萨", "千层面", "惠灵顿牛排"]
+                .iter().any(|name| latest_request.contains(*name));
+        if let Some(site) = requested_source {
+            out.source = Some(site.to_owned());
+        } else if (foreign_requested || xiachufang_excluded || western_dish)
+            && !matches!(out.source.as_deref(), Some("recipetineats" | "goodfood" | "giallozafferano"))
+        {
+            out.source = Some("recipetineats".into());
+        }
     }
     Ok(out)
 }
@@ -655,6 +714,75 @@ fn source_too_long(s: &crate::db::RecipeSource) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn workshop_returns_valid_editable_source_free_recipe_without_an_operation() {
+        let route = route_with(json!([]), json!([]), json!({}), |_| Ok(json!({
+            "action":"recipe_draft","message":"请核对盐的用量。",
+            "draft":{"name":"自创番茄汤","minutes":15,"servings":2,"subtitle":"","seasoning":"",
+            "ingredients":[{"name":"番茄","quantity":300,"unit":"克"}],
+            "textIngredients":[{"name":"盐","amountText":"待确认"}],
+            "steps":["番茄切块","加水煮熟"],"stepTitles":["备料","煮汤"]}
+        }))).unwrap();
+        let draft = route.draft.unwrap();
+        assert_eq!(draft["ingredients"][0]["quantity"], "300");
+        assert_eq!(draft["steps"].as_array().unwrap().len(), 2);
+        assert!(draft["source"].is_null());
+        assert!(route.commands.is_empty());
+    }
+    #[test]
+    fn foreign_recipe_search_stays_on_a_foreign_site() {
+        for (source, expected) in [
+            (Value::Null, "recipetineats"),
+            (json!("xiachufang"), "recipetineats"),
+            (json!("goodfood"), "goodfood"),
+        ] {
+            let route = route_with(
+                json!([{"role":"user","content":"去外文网站找几份咖喱鸡菜谱"}]),
+                json!([]),
+                json!({}),
+                |_| Ok(json!({"action":"search","message":"已到 RecipeTin Eats 搜索。","query":"chicken curry","source":source})),
+            ).unwrap();
+            assert_eq!(route.source.as_deref(), Some(expected));
+        }
+    }
+    #[test]
+    fn western_dishes_prefer_foreign_sites_unless_the_user_names_a_site() {
+        for (request, cuisine, source, expected) in [
+            ("去外网找一下奶油蘑菇意面的菜谱", None, None, Some("recipetineats")),
+            ("帮我找奶油蘑菇意面的菜谱", None, Some("xiachufang"), Some("recipetineats")),
+            ("找一道牧羊人派的做法", Some("western"), None, Some("recipetineats")),
+            ("找一道牧羊人派的做法", Some("western"), Some("goodfood"), Some("goodfood")),
+            ("去下厨房找奶油蘑菇意面", Some("western"), Some("goodfood"), Some("xiachufang")),
+            ("去 Good Food 找奶油蘑菇意面", Some("western"), None, Some("goodfood")),
+            ("找红烧茄子菜谱", Some("other"), None, None),
+        ] {
+            let route = route_with(
+                json!([{"role":"user","content":request}]),
+                json!([]),
+                json!({}),
+                |_| Ok(json!({"action":"search","message":"","query":"test recipe","source":source,"cuisine":cuisine})),
+            ).unwrap();
+            assert_eq!(route.source.as_deref(), expected, "{request}");
+        }
+    }
+    #[test]
+    fn explicit_recipe_site_survives_a_missing_or_wrong_model_source() {
+        for source in [Value::Null, json!("xiachufang")] {
+            let route = route_with(
+                json!([
+                    {"role":"user","content":"去下厨房找菜谱"},
+                    {"role":"user","content":"去 RecipeTin Eats 帮我找 3 个黄油鸡（butter chicken）菜谱"}
+                ]),
+                json!([]),
+                json!({}),
+                |_| Ok(json!({"action":"search","message":"","query":"butter chicken","limit":3,"source":source})),
+            )
+            .unwrap();
+            assert_eq!(route.source.as_deref(), Some("recipetineats"));
+            assert_eq!(route.query.as_deref(), Some("butter chicken"));
+            assert_eq!(route.limit, Some(3));
+        }
+    }
     #[test]
     fn source_table_overrides_step_duplicates_and_keeps_unsupported_units() {
         let mut result = json!({"draft":{"ingredients":[{"name":"蒜末","quantity":"3","unit":"片"}],

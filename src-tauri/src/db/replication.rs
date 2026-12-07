@@ -462,6 +462,7 @@ fn patch_setting(
         && !change.key.starts_with("inventory_properties_before:")
         && !change.key.starts_with("inventory_units:")
         && !change.key.starts_with("inspiration_week:")
+        && !change.key.starts_with("week_meal:")
         && !change.key.starts_with("recipe_tag_def:")
         && !change.key.starts_with("recipe_tag_links:")
         && !change.key.starts_with("ingredient_image:")

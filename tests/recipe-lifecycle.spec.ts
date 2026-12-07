@@ -163,6 +163,7 @@ test("same-name JSON import requires an explicit choice", async ({ page }) => {
   const first = page.locator(".recipe-card").first();
   const name = await first.locator(".recipe-title").innerText();
   await page.getByRole("button", { name: "导入菜谱", exact: true }).click();
+  await page.getByRole("button", { name: "JSON", exact: true }).click();
   await page.getByLabel("菜谱 JSON").fill(
     JSON.stringify({
       name,

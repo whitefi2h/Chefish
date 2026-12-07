@@ -198,6 +198,12 @@ export type KitchenCommand =
     }
   | { type: "remove_plan"; plan_id: string; expected_version: number }
   | {
+      type: "set_week_meal";
+      week_start: string;
+      name: string;
+      enabled: boolean;
+    }
+  | {
       type: "move_category";
       kind: "recipe" | "ingredient";
       name: string;

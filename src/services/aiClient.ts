@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseRecipe, type RecipeDraft } from "../RecipeEditor";
 import {
   canonicalRecipeUrl,
-  isXiachufang,
+  prefersMetricRecipeUnits,
   parseRecipeHtml,
   recipeTextFromHtml,
 } from "../domain/recipeImport";
@@ -42,6 +42,7 @@ export interface Candidate {
   verificationError?: string;
 }
 export interface ChatMessage {
+  recipeDraft?: RecipeDraft;
   candidates?: Candidate[];
   proposal?: AssistantProposal;
   proposalState?: "applied" | "rejected";
@@ -56,6 +57,7 @@ export interface AssistantProposal {
   expectedRevision: string;
 }
 export interface Route {
+  draft?: RecipeDraft;
   dataChanged?: boolean;
   limit?: number;
   proposal?: AssistantProposal;
@@ -63,7 +65,13 @@ export interface Route {
   page?: string;
   message: string;
   action:
-    "search" | "import" | "none" | "operate" | "navigate" | "copy_shopping";
+    | "search"
+    | "import"
+    | "none"
+    | "operate"
+    | "navigate"
+    | "copy_shopping"
+    | "recipe_draft";
   query?: string;
   source?: RecipeSite;
   candidateId?: string;
@@ -143,8 +151,7 @@ export async function organizeRecipeFromHtml(
     return result;
   }
 }
-export const canTranslateRecipes = () =>
-  /^zh(?:-|$)/i.test(document.documentElement.lang);
+export const canTranslateRecipes = prefersMetricRecipeUnits;
 export const translateRecipesEnabled = () =>
   canTranslateRecipes() &&
   localStorage.getItem("chefish:translate-imports") === "true";
@@ -154,40 +161,76 @@ export async function translateRecipeDraft(result: {
   warnings: string[];
 }) {
   const { draft } = result;
-  const subtitle = draft.subtitle ? [draft.subtitle] : [];
+  const yieldNotice =
+    draft.subtitle.match(/(?:^|\n)原始份量：[^\n]+$/)?.[0] ?? "";
+  const description = draft.subtitle.slice(
+    0,
+    draft.subtitle.length - yieldNotice.length,
+  );
+  const subtitle = description ? [description] : [];
   const textIngredients = draft.textIngredients ?? [];
   const titles = (draft.stepTitles ?? []).filter(Boolean);
-  const texts = [
-    draft.name,
-    ...subtitle,
-    ...draft.ingredients.map((row) => row.name),
-    ...textIngredients.map((row) => row.name),
-    ...draft.steps,
-    ...titles,
+  const names = [...draft.ingredients, ...textIngredients].map(
+    (row) => row.name,
+  );
+  const texts = [draft.name, ...subtitle, ...names, ...draft.steps, ...titles];
+  const limits = [
+    120,
+    ...subtitle.map(() => 2000),
+    ...names.map(() => 120),
+    ...draft.steps.map(() => 2000),
+    ...titles.map(() => 120),
   ];
   try {
-    const translated = await invoke<string[]>("kitchen_translate_recipe", {
+    const response = await invoke<string[]>("kitchen_translate_recipe", {
       texts,
     });
     const numbers = (s: string) =>
-      (s.normalize("NFKC").match(/\d+(?:[./]\d+)?|°\s*[FC]/gi) ?? [])
+      (
+        s
+          .normalize("NFKC")
+          .replaceAll("⁄", "/")
+          .match(/\d+(?:[./]\d+)?|°\s*[FC]/gi) ?? []
+      )
         .map((n) => n.replace(/\s/g, "").toUpperCase())
         .join("|");
+    if (response.length !== texts.length) throw new Error("翻译条目数量有变化");
+    let keptOriginal = false;
+    const translated = texts.map((original, index) => {
+      const value = response[index]?.trim();
+      if (
+        !value ||
+        value.length > limits[index] ||
+        numbers(value) !== numbers(original)
+      ) {
+        keptOriginal = true;
+        return original;
+      }
+      return value;
+    });
     if (
-      translated.length !== texts.length ||
-      translated.some(
-        (s, index) => !s?.trim() || numbers(s) !== numbers(texts[index]),
+      !translated.some(
+        (value, index) =>
+          value !== texts[index] && /\p{Script=Han}/u.test(value),
       )
     )
-      throw new Error("翻译格式或原始数值有变化");
+      throw new Error("未取得中文翻译");
     let i = 0;
     return {
       ...result,
+      warnings: keptOriginal
+        ? [
+            ...result.warnings,
+            "部分内容未通过翻译校验，已保留对应原文，请核对后导入。",
+          ]
+        : result.warnings,
       draft: parseRecipe(
         JSON.stringify({
           ...draft,
           name: translated[i++],
-          subtitle: subtitle.length ? translated[i++] : draft.subtitle,
+          subtitle: subtitle.length
+            ? translated[i++] + yieldNotice
+            : draft.subtitle,
           ingredients: draft.ingredients.map((row) => ({
             ...row,
             name: translated[i++],
@@ -203,29 +246,48 @@ export async function translateRecipeDraft(result: {
         }),
       ),
     };
-  } catch {
+  } catch (error) {
+    const missingModel =
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "AI_NOT_CONFIGURED";
     return {
       ...result,
       warnings: [
         ...result.warnings,
-        "中文翻译未完成，已保留原文，请核对后导入。",
+        missingModel
+          ? "已保留原文。请在「厨房设置 → AI 助手」配置模型后重新读取菜谱。"
+          : "中文翻译未完成，已保留原文，请核对后导入。",
       ],
     };
   }
 }
 
-export const previewWesternRecipe = (html: string, url: string) => {
+export async function previewWesternRecipe(
+  html: string,
+  url: string,
+  translate = translateRecipesEnabled(),
+) {
   const result = parseRecipeHtml(html, url);
-  return translateRecipesEnabled()
-    ? translateRecipeDraft(result)
-    : Promise.resolve(result);
-};
+  const sources = result.imageSources;
+  const [preview, images] = await Promise.all([
+    translate ? translateRecipeDraft(result) : result,
+    sources?.cover || sources?.steps.length
+      ? importRecipeImages(JSON.stringify({ imageSources: sources }), url)
+      : { media: undefined, warnings: [] },
+  ]);
+  if (images.media) preview.draft.media = images.media;
+  return {
+    draft: preview.draft,
+    warnings: [...preview.warnings, ...images.warnings],
+  };
+}
 
 export async function importRecipeImages(
   content: string,
   url?: string,
 ): Promise<{ media?: import("../model").RecipeMedia; warnings: string[] }> {
-  if (url && !isXiachufang(url)) return { warnings: [] };
   try {
     const result = await invoke<{
       media?: import("../model").RecipeMedia;

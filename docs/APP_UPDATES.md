@@ -19,7 +19,7 @@
 
 ## 本机构建与后续发布
 
-用户于 2026-11-18 授权后续新版本在相关检查、正式构建和签名通过后直接提交、推送并发布 GitHub Release，无需再次确认。先上传完整资产再公开，随后回读公开更新入口；构建脚本本身仍只负责构建，不自动发布。
+新版本先通过桌面屏幕操作测试，再提交给用户人工验收。收到用户明确的验收通过确认后，方可推送并发布 GitHub Release。先上传完整资产再公开，随后回读公开更新入口。构建脚本只负责构建。
 
 运行 `npm run release:build`，生成 NSIS 安装包、同名 `.sig` 和 `latest.json`，均位于 `src-tauri/target/release/bundle/nsis/`。脚本从 CHANGELOG 当前版本段落提取更新说明。
 
@@ -36,3 +36,7 @@ v2.3.3 的公开更新入口为 [GitHub Release](https://github.com/whitefi2h/Ch
 公开 v2.4.0 前必须将本仓库 Firestore 规则部署到 chefish-kitchen（manifest 的 schema 上限升为 19），并回读生产规则；模拟器通过不能代替生产部署。Firebase 登录过期时只准备本地产物和 GitHub 草稿，恢复登录并部署成功后再公开稳定 Release。
 
 2026-11-21：v2.4.0已公开为最新稳定版，schema19生产规则与公开更新入口均已回读验证。记录见 `release-v2.4.0.json`、`cloud-rules-v2.4.0.json`。
+
+## v2.6.0 自定义餐次
+
+自定义餐次使用 schema 20。启动升级前保留 SQLite 安全备份，已有配餐与烹饪记录继续可用。发布前需更新 chefish-kitchen 的 Firestore 规则，使备份与增量同步均可接收 schema 20。同步同一厨房的设备须升级到本版或兼容版本。

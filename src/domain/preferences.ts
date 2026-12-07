@@ -14,7 +14,7 @@ export interface AppPreferences {
 }
 
 export const defaultPreferences: AppPreferences = {
-  inventoryMode: "exact",
+  inventoryMode: "rough",
   kitchenName: "我的厨房",
   defaultServings: 2,
   taste: "",

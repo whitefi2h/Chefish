@@ -383,7 +383,7 @@ fn main() {
                     .app_data_dir()
                     .map_err(|_| "无法定位应用数据目录")?;
                 std::fs::create_dir_all(&dir).map_err(|_| "无法创建应用数据目录")?;
-                db::open(&dir.join("chefish.sqlite3")).map_err(|e| e.message)
+                db::open_current(&dir.join("chefish.sqlite3")).map_err(|e| e.message)
             })();
             let database = match result {
                 Ok(conn) => {
@@ -651,6 +651,7 @@ async fn kitchen_ai_route(
     candidates: serde_json::Value,
     week_start: Option<String>,
     proposal_id: Option<String>,
+    recipe_workshop_draft: Option<serde_json::Value>,
 ) -> db::Result<serde_json::Value> {
     let mut local = {
         let guard = database.0.lock().map_err(|_| db::ApiError {
@@ -681,6 +682,9 @@ async fn kitchen_ai_route(
         local
     };
     local["pendingProposal"] = assistant::limit_record(assistant::pending(&proposals, proposal_id.as_deref()));
+    if let Some(draft) = recipe_workshop_draft {
+        local["recipeWorkshopDraft"] = assistant::limit_record(draft);
+    }
     let mut revision = local["snapshot"]["dataRevision"].as_str().unwrap().to_owned();
     let week = local["weekStart"].as_str().unwrap().to_owned();
     let mut corrections = 0;

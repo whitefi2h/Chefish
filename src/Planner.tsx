@@ -1,5 +1,10 @@
 import { stockLevelText } from "./domain/stock";
 import { inspirationForWeek } from "./domain/weeklyInspiration";
+import {
+  enabledWeekMeals,
+  sortMeals,
+  suggestedMeals,
+} from "./domain/weekMeals";
 import { CarouselButtons, useHorizontalCarousel } from "./HorizontalCarousel";
 import { useNavigation } from "./navigation";
 import { CookingForm } from "./Cooking";
@@ -28,6 +33,8 @@ import {
   X,
   ArrowRight,
   Search,
+  SlidersHorizontal,
+  Utensils,
 } from "lucide-react";
 import {
   weekDays,
@@ -71,16 +78,17 @@ function DragRecipe({
   );
 }
 function Slot({
-  id,
+  day,
+  meal,
   children,
   onAdd,
-  label,
 }: {
-  id: string;
+  day: string;
+  meal: MealTime;
   children: React.ReactNode;
   onAdd: () => void;
-  label: string;
 }) {
+  const id = `${day}|${meal}`;
   const { setNodeRef, isOver } = useDroppable({ id });
   return (
     <div
@@ -92,10 +100,10 @@ function Slot({
         <button
           className="slot-add"
           onClick={onAdd}
-          aria-label={`安排${label}`}
+          aria-label={`安排${day.slice(5)}${meal}`}
         >
           <Plus size={17} />
-          <span>安排{label.slice(-2)}</span>
+          <span>安排{meal}</span>
         </button>
       )}
     </div>
@@ -130,7 +138,17 @@ export function PlanForm({
     initial?.day ?? day ?? (weekStart === weekOf(today) ? today : weekStart),
   );
   const days = weekDays(weekOf(date));
-  const [time, setTime] = useState<MealTime>(initial?.meal ?? meal ?? "晚餐");
+  const [selectedMeal, setMeal] = useState<MealTime>(
+    initial?.meal ?? meal ?? "晚餐",
+  );
+  const mealOptions = sortMeals([
+    ...new Set([
+      ...MEALS,
+      ...enabledWeekMeals(state, weekOf(date)),
+      ...(initial && initial.day === date ? [initial.meal] : []),
+    ]),
+  ]);
+  const time = mealOptions.includes(selectedMeal) ? selectedMeal : "晚餐";
   const [servings, setServings] = useState(
     initial?.servings ?? chosenServings ?? preferences.defaultServings,
   );
@@ -344,9 +362,9 @@ export function PlanForm({
             <select
               aria-label="餐次"
               value={time}
-              onChange={(e) => setTime(e.target.value as MealTime)}
+              onChange={(e) => setMeal(e.target.value)}
             >
-              {MEALS.map((m) => (
+              {mealOptions.map((m) => (
                 <option key={m}>{m}</option>
               ))}
             </select>
@@ -397,6 +415,91 @@ export function PlanForm({
     </Modal>
   );
 }
+function WeekMealSettings({
+  weekStart,
+  onClose,
+}: {
+  weekStart: string;
+  onClose: () => void;
+}) {
+  const { state, mutate, busy } = useDemo();
+  const [name, setName] = useState("");
+  const weeks = state.weekMeals ?? {};
+  const names = sortMeals([
+    ...new Set([
+      ...suggestedMeals,
+      ...Object.values(weeks).flatMap(Object.keys),
+    ]),
+  ]);
+  const customName = name.trim();
+  const validName =
+    customName &&
+    !customName.includes("|") &&
+    !MEALS.some((meal) => meal === customName) &&
+    !names.includes(customName);
+
+  function setEnabled(meal: string, enabled: boolean) {
+    return mutate(
+      { type: "set_week_meal", week_start: weekStart, name: meal, enabled },
+      (s) => ({
+        ...s,
+        weekMeals: {
+          ...s.weekMeals,
+          [weekStart]: { ...s.weekMeals?.[weekStart], [meal]: enabled },
+        },
+      }),
+      enabled ? "已开启餐次" : "已隐藏餐次，已排菜单保留",
+    );
+  }
+
+  return (
+    <Modal title="每周餐次" className="week-meal-dialog" onClose={onClose}>
+      <div className="form-stack">
+        <p>{weekLabel(weekStart)}</p>
+        <p className="hint">
+          这里的开关只对所选周生效。隐藏餐次会保留已安排的菜和采购需求。
+        </p>
+        <div className="week-meal-options">
+          {names.map((meal) => (
+            <label key={meal} className="week-meal-option">
+              <span>{meal}</span>
+              <input
+                type="checkbox"
+                checked={weeks[weekStart]?.[meal] === true}
+                disabled={busy}
+                onChange={(e) => void setEnabled(meal, e.target.checked)}
+              />
+            </label>
+          ))}
+        </div>
+        <form
+          className="form-stack"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (validName && (await setEnabled(customName, true))) setName("");
+          }}
+        >
+          <label>
+            自定义餐次名称
+            <input
+              maxLength={12}
+              placeholder="例如：早午餐"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          {customName && !validName && (
+            <small className="hint">请输入新名称，不能包含竖线。</small>
+          )}
+          <button className="primary" disabled={busy || !validName}>
+            添加并开启
+          </button>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Planner({ goShopping }: { goShopping: () => void }) {
   const {
     state,
@@ -410,14 +513,23 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
     forecastError,
     preferences,
   } = useDemo();
-  const visibleMeals = MEALS.filter(
-    (m) =>
-      ({
-        早餐: preferences.showBreakfast,
-        午餐: preferences.showLunch,
-        晚餐: preferences.showDinner,
-      })[m],
-  );
+  const visibleMeals = sortMeals([
+    ...MEALS.filter(
+      (m) =>
+        ({
+          早餐: preferences.showBreakfast,
+          午餐: preferences.showLunch,
+          晚餐: preferences.showDinner,
+        })[m],
+    ),
+    ...enabledWeekMeals(state, weekStart),
+  ]);
+  const [showMealSettings, setShowMealSettings] = useState(false);
+  const mealDescriptions: Record<string, [string, string]> = {
+    早餐: ["☀", "开启新一天"],
+    午餐: ["◒", "认真吃午饭"],
+    晚餐: ["☾", "今晚吃点好"],
+  };
   const [pendingDrop, setPendingDrop] = useState<PlannedMeal | null>(null);
   const displayPlans = pendingDrop
     ? [...state.plans.filter((p) => p.id !== pendingDrop.id), pendingDrop]
@@ -578,14 +690,24 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
               />
             </div>
           </div>
-          <button
-            className="planner-add-meal"
-            disabled={busy}
-            onClick={() => setForm({})}
-          >
-            <Plus size={16} />
-            安排一餐
-          </button>
+          <div className="inline">
+            <button
+              type="button"
+              className="planner-meal-settings"
+              onClick={() => setShowMealSettings(true)}
+            >
+              <SlidersHorizontal size={16} />
+              餐次设置
+            </button>
+            <button
+              className="planner-add-meal"
+              disabled={busy}
+              onClick={() => setForm({})}
+            >
+              <Plus size={16} />
+              安排一餐
+            </button>
+          </div>
         </div>
       </div>
       <DndContext
@@ -609,7 +731,13 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
         <section className="recipe-pool panel">
           <div className="section-heading">
             <div>
-              <h2>本周的灵感菜谱</h2>
+              <h2>
+                {weekStart === weekOf(today)
+                  ? "本周的灵感菜谱"
+                  : weekStart === shiftDate(weekOf(today), 7)
+                    ? "下周的灵感菜谱"
+                    : "该周的灵感菜谱"}
+              </h2>
             </div>
             <div className="pool-tools">
               <div className="search compact">
@@ -675,17 +803,13 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
             {visibleMeals.map((m) => (
               <div className="calendar-row" key={m}>
                 <div className="meal-label">
-                  <span>{{ 早餐: "☀", 午餐: "◒", 晚餐: "☾" }[m]}</span>
+                  <span>
+                    {mealDescriptions[m]?.[0] ?? <Utensils size={20} />}
+                  </span>
                   <strong>{m}</strong>
-                  <small>
-                    {
-                      {
-                        早餐: "开启新一天",
-                        午餐: "认真吃午饭",
-                        晚餐: "今晚吃点好",
-                      }[m]
-                    }
-                  </small>
+                  {mealDescriptions[m] && (
+                    <small>{mealDescriptions[m][1]}</small>
+                  )}
                 </div>
                 {days.map((d) => {
                   const plans = displayPlans.filter(
@@ -694,8 +818,8 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
                   return (
                     <Slot
                       key={d}
-                      id={`${d}|${m}`}
-                      label={`${d.slice(5)}${m}`}
+                      day={d}
+                      meal={m}
                       onAdd={() => setForm({ day: d, meal: m })}
                     >
                       {plans.length ? (
@@ -810,7 +934,7 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
         </div>
         {visibleMeals.length === 0 && (
           <p className="hint" role="status">
-            所有餐次均已隐藏。可在厨房设置的“通用”中重新开启显示。
+            所有餐次均已隐藏。可以在餐次设置中开启其他餐次，或在厨房设置中显示默认餐次。
           </p>
         )}
         <DragOverlay dropAnimation={null} style={{ pointerEvents: "none" }}>
@@ -877,6 +1001,12 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
         <CookingForm plan={cookingPlan} onClose={() => setCookingPlan(null)} />
       )}
       {form && <PlanForm {...form} onClose={() => setForm(null)} />}
+      {showMealSettings && (
+        <WeekMealSettings
+          weekStart={weekStart}
+          onClose={() => setShowMealSettings(false)}
+        />
+      )}
       <div className="calendar-caption">
         <ChevronLeft size={13} />
         周历可局部左右滚动，日期与餐次始终对应

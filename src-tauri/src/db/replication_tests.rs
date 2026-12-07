@@ -1071,6 +1071,37 @@ fn recipe_tag_definitions_links_merge_and_undo_replicate() {
 }
 
 #[test]
+fn weekly_meal_visibility_and_custom_plans_sync_independently() {
+    let (_a, mut a, _b, mut b) = pair();
+    let config = |enabled| json!({
+        "type": "set_week_meal", "week_start": "2026-11-02", "name": "午后加餐", "enabled": enabled
+    });
+    let plan = |day| json!({
+        "type": "save_plan", "plan_id": null, "expected_version": null,
+        "draft": {"recipe_revision_id":null, "custom_title":"酸奶", "day":day, "meal":"午后加餐", "servings":2}
+    });
+    execute(&mut a, config(true));
+    execute(&mut b, json!({
+        "type":"set_week_meal", "week_start":"2026-11-02", "name":"夜宵", "enabled":true
+    }));
+    transfer(&mut a, &mut b);
+    transfer(&mut b, &mut a);
+    let other_week = super::super::execute(
+        &mut a, &Uuid::new_v4().to_string(), serde_json::from_value(plan("2026-11-09")).unwrap(),
+    );
+    assert_eq!(other_week.unwrap_err().code, "INVALID_INPUT");
+    execute(&mut a, plan("2026-11-03"));
+    transfer(&mut a, &mut b);
+    execute(&mut a, config(false));
+    transfer(&mut a, &mut b);
+    let data = super::super::snapshot(&b).unwrap();
+    assert_eq!(data["weekMeals"]["2026-11-02"]["午后加餐"], false);
+    assert_eq!(data["weekMeals"]["2026-11-02"]["夜宵"], true);
+    assert!(data["weekMeals"]["2026-11-09"].is_null());
+    assert_eq!(data["plans"][0]["meal"], "午后加餐");
+}
+
+#[test]
 fn qualitative_stock_and_mode_converge_with_offline_changes_and_backup() {
     let (_a,mut ac,b,mut bc)=pair();
     let mut preferences=super::super::preferences::load(&ac).unwrap();
@@ -1081,7 +1112,7 @@ fn qualitative_stock_and_mode_converge_with_offline_changes_and_backup() {
     let lot=lots(&ac)[0].clone();
     execute(&mut ac,json!({"type":"set_stock_level","change":{"lot_id":lot["id"],"expected_version":lot["version"],"level":1}}));
     let published=transfer(&mut ac,&mut bc);
-    assert_eq!(published.schema_version,19);
+    assert_eq!(published.schema_version, super::super::CURRENT_SCHEMA);
     let lot=lots(&ac)[0].clone();
     for (c,level) in [(&mut ac,0),(&mut bc,2)] {
         execute(c,json!({"type":"set_stock_level","change":{"lot_id":lot["id"],"expected_version":lot["version"],"level":level}}));

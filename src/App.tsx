@@ -45,17 +45,20 @@ function Assistant({
   onClose,
   onNavigate,
   onOpenSettings,
+  prefill,
 }: {
   page: string;
   onClose: () => void;
   onNavigate: (page: string) => void;
   onOpenSettings: () => void;
+  prefill?: string;
 }) {
   const { state, update, weekStart, persistent, preferences } = useDemo();
   const [proposal, setProposal] = useState(false);
   if (persistent)
     return (
       <KitchenAssistant
+        prefill={prefill}
         onClose={onClose}
         onNavigate={onNavigate}
         onOpenSettings={onOpenSettings}
@@ -188,7 +191,7 @@ function Shell() {
     }
   }, [ready, preferences.startPage, reset]);
   const [panel, setPanel] = useState<
-    { kind: "ai" } | { kind: "lot"; id: string } | null
+    { kind: "ai"; prefill?: string } | { kind: "lot"; id: string } | null
   >(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -389,7 +392,17 @@ function Shell() {
               {p.id === "home" ? (
                 <Dashboard navigate={setPage} />
               ) : p.id === "recipes" ? (
-                <Recipes />
+                <Recipes
+                  onDevelopRecipe={
+                    persistent
+                      ? () =>
+                          setPanel({
+                            kind: "ai",
+                            prefill: "我想和你一起研发一道自创菜谱：",
+                          })
+                      : undefined
+                  }
+                />
               ) : p.id === "pantry" ? (
                 <Inventory openLot={(id) => setPanel({ kind: "lot", id })} />
               ) : p.id === "shopping" ? (
@@ -411,6 +424,7 @@ function Shell() {
       </div>
       {panel?.kind === "ai" && (
         <Assistant
+          prefill={panel.prefill}
           page={page}
           onNavigate={setPage}
           onClose={() => setPanel(null)}

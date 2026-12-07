@@ -1,4 +1,53 @@
 use super::*;
+use std::collections::BTreeMap;
+
+const DEFAULT_MEALS: [&str; 3] = ["早餐", "午餐", "晚餐"];
+type WeekMeals = BTreeMap<String, bool>;
+
+pub fn week_meals(conn: &Connection) -> Result<BTreeMap<String, WeekMeals>> {
+    read_meals(conn, "week_meal:*")
+}
+
+fn read_meals(conn: &Connection, pattern: &str) -> Result<BTreeMap<String, WeekMeals>> {
+    let mut stmt = conn.prepare(
+        "SELECT substr(key,11),value FROM app_settings WHERE key GLOB ?1",
+    )?;
+    let rows = stmt.query_map([pattern], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    let mut weeks: BTreeMap<String, WeekMeals> = BTreeMap::new();
+    for row in rows {
+        let (key, raw) = row?;
+        let (week, meal) = key.split_once(':')
+            .ok_or_else(|| error("DATABASE_ERROR", "每周餐次设置无法读取"))?;
+        let enabled = raw.parse::<bool>()
+            .map_err(|_| error("DATABASE_ERROR", "每周餐次状态无法读取"))?;
+        weeks.entry(week.into()).or_default().insert(meal.into(), enabled);
+    }
+    Ok(weeks)
+}
+
+pub(crate) fn meals_for_week(conn: &Connection, week: &str) -> Result<WeekMeals> {
+    Ok(read_meals(conn, &format!("week_meal:{week}:*"))?.remove(week).unwrap_or_default())
+}
+
+pub fn set_week_meal(conn: &Connection, week: &str, name: &str, enabled: bool) -> Result<()> {
+    if !valid_date(week)
+        || conn.query_row("SELECT strftime('%w',?1)", [week], |row| row.get::<_, String>(0))? != "1"
+    {
+        return Err(error("INVALID_DATE", "餐次设置须指定周一日期"));
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 12 || name.contains('|')
+        || name.chars().any(char::is_control) || DEFAULT_MEALS.contains(&name)
+    {
+        return Err(error("INVALID_INPUT", "请输入 1 至 12 个字符的其他餐次名称，不能包含竖线"));
+    }
+    // Each checkbox has its own sync key, so independent edits can merge.
+    conn.execute(
+        "INSERT INTO app_settings VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![format!("week_meal:{week}:{name}"), enabled.to_string()],
+    )?;
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,7 +66,6 @@ pub fn save(
     draft: PlanDraft,
 ) -> Result<()> {
     if !valid_date(&draft.day)
-        || !["早餐", "午餐", "晚餐"].contains(&draft.meal.as_str())
         || !(1..=12).contains(&draft.servings)
     {
         return Err(error("INVALID_INPUT", "请检查配餐日期、餐次和用餐人数"));
@@ -35,6 +83,16 @@ pub fn save(
             "STALE_REVISION",
             "菜单已在其他操作中更新，请刷新后重试",
         ));
+    }
+    if !DEFAULT_MEALS.contains(&draft.meal.as_str())
+        && !previous.as_ref().is_some_and(|p| p.1 == draft.day && p.2 == draft.meal)
+    {
+        let week: String = tx.query_row(
+            "SELECT date(?1,'-6 days','weekday 1')", [&draft.day], |r| r.get(0),
+        )?;
+        if meals_for_week(tx, &week)?.get(&draft.meal) != Some(&true) {
+            return Err(error("INVALID_INPUT", "请先在该周的餐次设置中开启这个餐次"));
+        }
     }
     match (&draft.recipe_revision_id, &draft.custom_title) {
         (Some(rev), None) => {

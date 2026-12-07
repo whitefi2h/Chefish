@@ -1,4 +1,5 @@
 import { splitIngredientRows } from "./ingredientRows";
+import { westernAmount, westernIngredient } from "./westernIngredients";
 import type { RecipeDraft } from "../RecipeEditor";
 
 export function canonicalRecipeUrl(value: string): string {
@@ -43,6 +44,9 @@ export function canonicalRecipeUrl(value: string): string {
 export const isXiachufang = (url: string) =>
   canonicalRecipeUrl(url).startsWith("https://www.xiachufang.com/");
 
+export const prefersMetricRecipeUnits = () =>
+  /^zh(?:-|$)/i.test(document.documentElement.lang);
+
 type Node = Record<string, unknown>;
 function object(v: unknown): v is Node {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -54,6 +58,15 @@ function recipes(v: unknown): Node[] {
   return types.includes("Recipe") ? [v] : recipes(v["@graph"]);
 }
 type SourceStep = { title: string; body: string; image?: string };
+
+function decodedRecipeText(value: string) {
+  if (!value.includes("&")) return value;
+  const decoder = document.createElement("textarea");
+  return value.replace(/&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);/gi, (entity) => {
+    decoder.innerHTML = entity;
+    return decoder.value;
+  });
+}
 
 function instructions(v: unknown): SourceStep[] {
   if (Array.isArray(v)) return v.flatMap(instructions);
@@ -75,10 +88,15 @@ function instructions(v: unknown): SourceStep[] {
 export function parseRecipeHtml(
   html: string,
   inputUrl: string,
-): { draft: RecipeDraft; warnings: string[] } {
+): {
+  draft: RecipeDraft;
+  warnings: string[];
+  imageSources?: ReturnType<typeof recipeImageSources>;
+} {
   if (new TextEncoder().encode(html).length > 2_000_000)
     throw new Error("HTML 文件需小于 2 MB");
   const url = canonicalRecipeUrl(inputUrl);
+  const western = !isXiachufang(url);
   // Template content stays detached and inert: imported scripts and media never enter the page.
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -102,7 +120,8 @@ export function parseRecipeHtml(
       : text("h1.page-title, h1[itemprop=name]");
   const authorData = data?.author;
   const author =
-    typeof authorData === "string"
+    text(".gz-content-recipe-author strong") ||
+    (typeof authorData === "string"
       ? authorData
       : object(authorData) && typeof authorData.name === "string"
         ? authorData.name
@@ -110,7 +129,7 @@ export function parseRecipeHtml(
             object(authorData[0]) &&
             typeof authorData[0].name === "string"
           ? authorData[0].name
-          : text(".author .name");
+          : text(".author .name"));
   const tableRows = [...root.querySelectorAll(".ings tr")]
     .map((row) => ({
       name: row.querySelector(".name")?.textContent?.trim() ?? "",
@@ -118,25 +137,38 @@ export function parseRecipeHtml(
         row.querySelector(".unit")?.textContent?.trim() || "未注明用量",
     }))
     .filter((row) => row.name);
-  const raw = tableRows.length
-    ? tableRows.map((row) => `${row.name} ${row.amountText}`)
-    : Array.isArray(data?.recipeIngredient)
-      ? data.recipeIngredient.filter((v): v is string => typeof v === "string")
-      : [...root.querySelectorAll(".ings tr")]
-          .map((row) =>
-            `${row.querySelector(".name")?.textContent?.trim() ?? ""} ${row.querySelector(".unit")?.textContent?.trim() ?? ""}`.trim(),
-          )
-          .filter(Boolean);
-  const steps = isXiachufang(url)
-    ? sourceSteps(root, data)
-    : instructions(data?.recipeInstructions).filter((step) => step.body);
+  const westernRows = western
+    ? [...root.querySelectorAll(".gz-list-ingredients .gz-ingredient")]
+        .map((row) => ({
+          name: row.querySelector("a")?.textContent?.trim() ?? "",
+          amountText:
+            (row.querySelector("span")?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .trim() || "未注明用量",
+        }))
+        .filter((row) => row.name)
+    : [];
+  const raw = westernRows.length
+    ? westernRows.map((row) => `${row.name} ${row.amountText}`)
+    : tableRows.length
+      ? tableRows.map((row) => `${row.name} ${row.amountText}`)
+      : Array.isArray(data?.recipeIngredient)
+        ? data.recipeIngredient
+            .filter((v): v is string => typeof v === "string")
+            .map(decodedRecipeText)
+        : [...root.querySelectorAll(".ings tr")]
+            .map((row) =>
+              `${row.querySelector(".name")?.textContent?.trim() ?? ""} ${row.querySelector(".unit")?.textContent?.trim() ?? ""}`.trim(),
+            )
+            .filter(Boolean);
+  const steps = sourceSteps(root, data, western);
   if (!name || !steps.length)
     throw new Error(
       "未找到菜谱正文，请选择菜谱页面保存的 HTML，或使用 JSON / 手动创建",
     );
   const ingredients: RecipeDraft["ingredients"] = [];
   const textIngredients: NonNullable<RecipeDraft["textIngredients"]> = [];
-  for (const line of raw) {
+  for (const line of western ? [] : raw) {
     const reversed = line
       .trim()
       .match(
@@ -150,24 +182,6 @@ export function parseRecipeHtml(
             /^(.+?)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(千克|公斤|kg|克|g|毫升|ml|升|L|斤|个|片|盒)$/i,
           );
     if (!match) {
-      if (!isXiachufang(url)) {
-        const western = line
-          .trim()
-          .match(
-            /^([\d½⅓⅔¼¾⅛⅜⅝⅞][\d .,/–½⅓⅔¼¾⅛⅜⅝⅞-]*)\s*(cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lb|pounds?|cloves?)?\s+(\S.*)$/i,
-          );
-        textIngredients.push(
-          western
-            ? {
-                name: western[3].replace(/^of\s+/i, ""),
-                amountText: [western[1].trim(), western[2]]
-                  .filter(Boolean)
-                  .join(" "),
-              }
-            : { name: line, amountText: "见原文" },
-        );
-        continue;
-      }
       const prefix = line
         .trim()
         .match(
@@ -201,8 +215,19 @@ export function parseRecipeHtml(
           : unit,
     });
   }
-  if (tableRows.length) {
-    const parsed = splitIngredientRows(tableRows);
+  if (western || tableRows.length) {
+    const rows = western
+      ? (westernRows.length ? westernRows : raw.map(westernIngredient)).map(
+          (row) => ({
+            ...row,
+            amountText: westernAmount(
+              row.amountText,
+              prefersMetricRecipeUnits(),
+            ),
+          }),
+        )
+      : tableRows;
+    const parsed = splitIngredientRows(rows);
     ingredients.splice(0, ingredients.length, ...parsed.ingredients);
     textIngredients.splice(
       0,
@@ -253,17 +278,20 @@ export function parseRecipeHtml(
     warnings.push("未识别人数，暂填 2 人份，请按需修改。");
   return {
     warnings,
+    ...(western && { imageSources: recipeImageSources(root, data, steps) }),
     draft: {
-      name: name.trim(),
+      name: decodedRecipeText(name).trim(),
       category: "未分类",
       minutes: minutes > 0 && minutes <= 1440 ? minutes : 20,
       servings: servings > 0 && servings <= 12 ? servings : 2,
-      subtitle: [description, originalYield].filter(Boolean).join("\n"),
+      subtitle: [decodedRecipeText(description), originalYield]
+        .filter(Boolean)
+        .join("\n"),
       seasoning: "",
       textIngredients,
       ingredients,
-      steps: steps.map((s) => s.body),
-      stepTitles: steps.map((s) => s.title),
+      steps: steps.map((s) => decodedRecipeText(s.body)),
+      stepTitles: steps.map((s) => decodedRecipeText(s.title)),
       source: { url, author, ingredientText: raw },
     },
   };
@@ -281,10 +309,27 @@ function imgUrl(img: Element) {
     .find((url) => url && !url.startsWith("data:"));
 }
 
-function sourceSteps(root: DocumentFragment, data?: Node): SourceStep[] {
+function sourceSteps(
+  root: DocumentFragment,
+  data?: Node,
+  western = false,
+): SourceStep[] {
   const structured = instructions(data?.recipeInstructions).filter(
     (step) => step.body,
   );
+  if (western) {
+    const visible = [...root.querySelectorAll(".gz-content-recipe-step")];
+    return structured.map((step, index) => ({
+      ...step,
+      image:
+        step.image ??
+        (visible.length === structured.length
+          ? [...visible[index].querySelectorAll("img")]
+              .map(imgUrl)
+              .find(Boolean)
+          : undefined),
+    }));
+  }
   const visible = [...root.querySelectorAll(".steps li")].filter(
     (step) => !step.parentElement?.closest(".steps li"),
   );
