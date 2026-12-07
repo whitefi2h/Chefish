@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-07T09:18:05.562Z",
+  "project": "chefish-kitchen",
+  "release": "projects/chefish-kitchen/releases/cloud.firestore",
+  "previousRuleset": "projects/chefish-kitchen/rulesets/b65494e2-5262-434c-89d9-b77dcfe5830e",
+  "ruleset": "projects/chefish-kitchen/rulesets/875299ab-256f-4245-8106-8e292fcd399c",
+  "updateTime": "2026-12-07T09:17:43.434750Z",
+  "matchesLocal": true,
+  "schemaMax": 20,
+  "scope": "Firestore rules only; no personal kitchen data accessed"
+}
