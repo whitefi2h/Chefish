@@ -642,7 +642,7 @@ test.describe("onboarding motion review", () => {
     browser,
   }) => {
     const context = await browser.newContext({
-      baseURL: "http://127.0.0.1:5173",
+      baseURL: "http://127.0.0.1:1420",
       viewport: { width: 1000, height: 700 },
       recordVideo: {
         dir: "test-results/onboarding-motion",

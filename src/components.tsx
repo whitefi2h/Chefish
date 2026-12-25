@@ -76,18 +76,35 @@ export function Modal({
       el.style.right = `${-gap}px`;
     }
     const keyboard = previous?.matches(":focus-visible");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const body = el.querySelector<HTMLElement>(".dialog-body");
     // The dialog boundary stays fixed, including while its contents enter.
     const entrance =
-      animateEntrance &&
-      !keyboard &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches
+      animateEntrance && !keyboard && !reduced
         ? el.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: 160,
-            easing: "cubic-bezier(.23,1,.32,1)",
+            duration: 180,
+            easing: "cubic-bezier(.22,1,.36,1)",
           })
+        : null;
+    const bodyEntrance =
+      animateEntrance && !keyboard && !reduced && body
+        ? body.animate(
+            [
+              {
+                opacity: 0,
+                transform: drawer ? "translateX(14px)" : "translateY(6px)",
+              },
+              { opacity: 1, transform: "translate(0, 0)" },
+            ],
+            {
+              duration: 220,
+              easing: "cubic-bezier(.32,.72,0,1)",
+            },
+          )
         : null;
     return () => {
       entrance?.cancel();
+      bodyEntrance?.cancel();
       el.close();
       root.style.overflow = overflow;
       el.style.right = "";

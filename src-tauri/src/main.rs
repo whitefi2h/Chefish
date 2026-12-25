@@ -54,10 +54,95 @@ fn kitchen_refresh_identity(app: tauri::AppHandle) -> db::Result<()> {
     }
     Ok(())
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WindowFit {
+    width: u32,
+    height: u32,
+    min_width: u32,
+    min_height: u32,
+}
+
+fn compute_window_fit(work_w: u32, work_h: u32, scale: f64) -> WindowFit {
+    let scale = if scale.is_finite() && scale > 0.25 {
+        scale
+    } else {
+        1.0
+    };
+    let logical_w = (work_w as f64 / scale).floor();
+    let logical_h = (work_h as f64 / scale).floor();
+    // Reserve space for native Windows frame & title bar around inner client size.
+    let avail_w = (logical_w - 16.0).max(320.0);
+    let avail_h = (logical_h - 44.0).max(240.0);
+    let width = 1440.0_f64.min((avail_w * 0.94).floor()).max(320.0) as u32;
+    let height = 900.0_f64.min((avail_h * 0.92).floor()).max(240.0) as u32;
+    let min_width = 960_u32.min(width);
+    let min_height = 560_u32.min(height);
+    WindowFit {
+        width,
+        height,
+        min_width,
+        min_height,
+    }
+}
+
+fn fit_main_window(window: &tauri::WebviewWindow) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        let _ = window.center();
+        return;
+    };
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let fit = compute_window_fit(work.size.width, work.size.height, scale);
+    let _ = window.set_min_size(Some(tauri::LogicalSize::new(
+        f64::from(fit.min_width),
+        f64::from(fit.min_height),
+    )));
+    let _ = window.set_size(tauri::LogicalSize::new(
+        f64::from(fit.width),
+        f64::from(fit.height),
+    ));
+    let outer = window
+        .outer_size()
+        .unwrap_or_else(|_| tauri::PhysicalSize::new(
+            ((fit.width as f64 + 16.0) * scale).round() as u32,
+            ((fit.height as f64 + 44.0) * scale).round() as u32,
+        ));
+    let x = work.position.x + ((work.size.width as i32 - outer.width as i32).max(0) / 2);
+    let y = work.position.y + ((work.size.height as i32 - outer.height as i32).max(0) / 2);
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+fn clamp_window_if_oversized(window: &tauri::WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let Some(monitor) = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let work = monitor.work_area();
+    let Ok(outer) = window.outer_size() else {
+        return;
+    };
+    if outer.width > work.size.width || outer.height > work.size.height {
+        fit_main_window(window);
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
         let _ = window.unminimize();
+        clamp_window_if_oversized(&window);
+        let _ = window.show();
         let _ = window.set_focus();
     }
 }
@@ -464,9 +549,13 @@ fn main() {
                 })
                 .build(app)?;
             let _ = kitchen_refresh_identity(app.handle().clone());
-            if std::env::args().any(|a| a == "--background") {
-                if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = app.get_webview_window("main") {
+                fit_main_window(&w);
+                if std::env::args().any(|a| a == "--background") {
                     let _ = w.hide();
+                } else {
+                    let _ = w.show();
+                    let _ = w.set_focus();
                 }
             }
             steward::start(app.handle().clone());
@@ -959,4 +1048,50 @@ async fn kitchen_open_recipe(url: String) -> db::Result<()> {
         })
     })
     .await
+}
+
+#[cfg(test)]
+mod window_fit_tests {
+    use super::compute_window_fit;
+
+    #[test]
+    fn large_monitors_keep_ideal_1440x900() {
+        // 2560x1440 @ 100% (work area minus 48px taskbar)
+        let qhd = compute_window_fit(2560, 1392, 1.0);
+        assert_eq!((qhd.width, qhd.height), (1440, 900));
+        assert_eq!((qhd.min_width, qhd.min_height), (960, 560));
+
+        // 1920x1080 @ 100% (work area minus 48px taskbar)
+        let fhd = compute_window_fit(1920, 1032, 1.0);
+        assert_eq!((fhd.width, fhd.height), (1440, 900));
+    }
+
+    #[test]
+    fn scaled_laptop_screens_fit_within_work_area() {
+        // 1920x1080 @ 125% -> physical work area 1920x1020 -> logical 1536x816
+        let s125 = compute_window_fit(1920, 1020, 1.25);
+        assert!(s125.width + 16 <= 1536);
+        assert!(s125.height + 44 <= 816);
+        assert!(s125.min_width <= s125.width);
+        assert!(s125.min_height <= s125.height);
+
+        // 1920x1080 @ 150% -> physical work area 1920x1008 -> logical 1280x672
+        let s150 = compute_window_fit(1920, 1008, 1.5);
+        assert!(s150.width + 16 <= 1280);
+        assert!(s150.height + 44 <= 672);
+        assert!(s150.min_width <= s150.width);
+        assert!(s150.min_height <= s150.height);
+
+        // 1920x1080 @ 175% -> physical work area 1920x996 -> logical 1097x569
+        let s175 = compute_window_fit(1920, 996, 1.75);
+        assert!(s175.width + 16 <= 1097);
+        assert!(s175.height + 44 <= 569);
+        assert!(s175.min_width <= s175.width);
+        assert!(s175.min_height <= s175.height);
+
+        // 1366x768 @ 100% -> work area 1366x720
+        let hd = compute_window_fit(1366, 720, 1.0);
+        assert!(hd.width + 16 <= 1366);
+        assert!(hd.height + 44 <= 720);
+    }
 }

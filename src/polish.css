@@ -1,0 +1,1136 @@
+/* ==========================================================================
+   Chefish Visual Upgrade Layer — Warm Porcelain Kitchen
+   Clean flat controls & navigation paired with warm, multi-tier diffused
+   elevation on cards, popovers, and dialogs.
+   ========================================================================== */
+
+/* --- 1. Typography & Base Polish --- */
+body {
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1 {
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+h2 {
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.eyebrow {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--subtle);
+  opacity: 0.85;
+  margin-bottom: 6px;
+}
+
+/* Subtle custom scrollbars for non-hidden scroll regions */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(30, 39, 33, 0.16);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(30, 39, 33, 0.28);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* --- 2. Crisp Flat Buttons & Clean Single-Ring Inputs --- */
+:where(button) {
+  font-weight: 500;
+  box-shadow: none;
+}
+
+:where(button):hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.primary {
+  background: var(--action);
+  border-color: var(--action);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+}
+
+.text-button {
+  color: var(--action-ink);
+  font-weight: 500;
+}
+
+.text-button:hover:not(:disabled) {
+  color: var(--action-hover);
+}
+
+.heading-dot {
+  color: var(--action);
+}
+
+:where(select, input:not([type="checkbox"]):not([type="radio"]), textarea) {
+  border: 1px solid var(--border);
+  background: var(--card);
+  transition:
+    border-color var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out);
+}
+
+:where(
+    select,
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea
+  ):hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+/* Single crisp focus ring hugging the control edge (no double inner/outer box) */
+:where(
+    select,
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea
+  ):focus,
+:where(
+    select,
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea
+  ):focus-visible {
+  border-color: transparent;
+  outline: 1.5px solid var(--primary);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px rgba(207, 72, 24, 0.13);
+}
+
+/* Single crisp focus ring on composite .search containers (no double box) */
+.search {
+  border: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: none;
+  transition:
+    border-color var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out);
+}
+
+.search.compact {
+  background: var(--card);
+}
+
+.search:hover {
+  border-color: var(--border-strong);
+}
+
+.search:focus-within {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(207, 72, 24, 0.13);
+}
+
+.search input,
+.search input:hover,
+.search input:focus,
+.search input:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.badge {
+  border: 1px solid transparent;
+  font-weight: 500;
+}
+
+.badge.warm {
+  background: var(--primary-soft);
+  color: var(--action-ink);
+  border-color: rgba(182, 78, 42, 0.14);
+}
+
+/* Keep neutral informational badges calm stone; reserve warm terracotta for real alerts */
+.page-heading > .badge.warm,
+.next-meal .badge.warm,
+.week-toolbar .badge.warm,
+.dashboard-alert .section-heading .badge.warm {
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-ink);
+  border-color: transparent;
+}
+
+.badge.green {
+  border-color: rgba(102, 124, 89, 0.16);
+}
+
+.badge.red {
+  border-color: rgba(183, 53, 43, 0.16);
+}
+
+/* --- 3. Porcelain Panel Elevation --- */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  transition:
+    box-shadow var(--motion-surface) var(--ease-out),
+    border-color var(--motion-surface) var(--ease-out);
+}
+
+/* --- 4. Flat, Calm Sidebar --- */
+.sidebar {
+  background: var(--side);
+  border-right: 1px solid var(--border);
+  box-shadow: 6px 0 26px -14px rgba(34, 32, 24, 0.08);
+}
+
+.brand {
+  padding-bottom: 28px;
+}
+
+.brand strong {
+  color: var(--ink);
+}
+
+.nav-caption {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--subtle);
+  margin: 0 14px 10px;
+}
+
+.sidebar nav {
+  gap: 4px;
+}
+
+.sidebar nav button {
+  border-radius: 10px;
+  padding: 10px 13px;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  box-shadow: none;
+  transition:
+    background var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out);
+}
+
+.sidebar nav button svg {
+  opacity: 0.78;
+  transition: opacity var(--motion-quick) var(--ease-out);
+}
+
+.sidebar nav button:hover:not(.active) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sidebar nav button:hover:not(.active) svg {
+  opacity: 1;
+}
+
+.sidebar nav button.active {
+  background: var(--nav-active-bg);
+  color: var(--action-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.sidebar nav button.active svg {
+  opacity: 1;
+  color: var(--action);
+}
+
+.sidebar nav button small {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(34, 41, 36, 0.06);
+  color: var(--muted);
+}
+
+.sidebar nav button.active small {
+  background: rgba(182, 78, 42, 0.12);
+  color: var(--action-ink);
+}
+
+.sidebar-note {
+  margin: auto 14px 24px;
+  padding-top: 28px;
+  color: var(--muted);
+}
+
+.sidebar-line-art {
+  color: var(--sage);
+  opacity: 0.72;
+}
+
+.sidebar-note p {
+  font: 400 17px/1.65 var(--font-editorial);
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  opacity: 0.76;
+  margin: 10px 0 6px;
+}
+
+.sidebar-note small {
+  font-size: 11px;
+  color: var(--subtle);
+}
+
+.sidebar-footer.settings-trigger {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 6px 2px;
+  background: transparent;
+  box-shadow: none;
+  transition: color var(--motion-quick) var(--ease-out);
+}
+
+.sidebar-footer.settings-trigger:hover {
+  background: transparent;
+  color: var(--primary);
+}
+
+.sidebar-footer.settings-trigger:hover .settings-trigger-icon {
+  color: var(--primary);
+  transform: rotate(24deg);
+}
+
+.settings-trigger-icon {
+  transition:
+    color var(--motion-quick) var(--ease-out),
+    transform var(--motion-surface) var(--ease-out);
+}
+
+/* --- 5. Frosted Glass Sticky Topbar & Flat Controls --- */
+.topbar {
+  height: 60px;
+  background: rgba(246, 244, 239, 0.84);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 6px 22px -12px rgba(34, 32, 24, 0.08);
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+}
+
+.breadcrumb .global-back {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  margin-right: 4px;
+}
+
+.breadcrumb .global-back:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.breadcrumb > span {
+  margin: 0 8px;
+  opacity: 0.6;
+}
+
+.breadcrumb strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.topbar .actions {
+  gap: 8px;
+}
+
+.topbar .actions > button:not(.assistant-toggle) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+}
+
+.topbar .actions > button:not(.assistant-toggle):hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.demo-indicator {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(30, 39, 33, 0.045);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.assistant-toggle {
+  background: var(--primary-soft);
+  color: var(--action-ink);
+  border: 1px solid var(--primary-border);
+  border-radius: 999px;
+  padding: 0 13px !important;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.assistant-toggle svg {
+  color: var(--action);
+}
+
+.assistant-toggle:hover:not(:disabled) {
+  background: #ede0d6;
+  border-color: rgba(182, 78, 42, 0.34);
+}
+
+/* --- 6. Page Entrance Polish (layout-safe opacity fade) --- */
+@keyframes chefish-page-enter {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.page:not([hidden]) {
+  animation: chefish-page-enter 180ms var(--ease-out);
+}
+
+/* --- 7. Dashboard Editorial Polish --- */
+.next-meal {
+  background: var(--card);
+  border-color: var(--border);
+  box-shadow: var(--shadow-hero);
+}
+
+.next-meal > .food,
+.next-meal-dish .food {
+  box-shadow: var(--shadow-photo);
+  transition: transform 360ms var(--ease-out);
+}
+
+.next-meal:hover > .food {
+  transform: scale(1.015);
+}
+
+.alert-line {
+  padding: 10px 10px;
+  margin: 0 -10px;
+  border-radius: 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background var(--motion-quick) var(--ease-out);
+}
+
+.alert-line:hover {
+  background: var(--surface-subtle);
+}
+
+.home-agenda > button {
+  padding: 9px 10px;
+  margin: 0 -10px;
+  width: calc(100% + 20px);
+  border-radius: 10px;
+  border-bottom: 1px solid var(--border);
+  transition: background var(--motion-quick) var(--ease-out);
+}
+
+.home-agenda > button:hover {
+  background: var(--surface-subtle);
+}
+
+.home-agenda .current {
+  background: rgba(245, 235, 228, 0.65);
+}
+
+.home-agenda .current:hover {
+  background: var(--primary-soft);
+}
+
+.home-agenda .current .agenda-date {
+  color: var(--action-ink);
+}
+
+.dashboard-buy-item {
+  padding: 9px 10px;
+  margin: 0 -10px;
+  width: calc(100% + 20px);
+  border-radius: 10px;
+  transition: background var(--motion-quick) var(--ease-out);
+}
+
+.dashboard-buy-item:hover {
+  background: var(--surface-subtle);
+}
+
+/* --- 8. Recipes Gallery & Detail Polish --- */
+.category-tabs button {
+  border-radius: 9px;
+  font-weight: 500;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.category-tabs button:hover:not(.selected) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.category-tabs .selected {
+  background: var(--nav-active-bg);
+  color: var(--action-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.category-tabs .selected span {
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--action-ink);
+}
+
+.favorite.active {
+  color: var(--action);
+}
+
+.recipe-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  transition:
+    transform var(--motion-surface) var(--ease-out),
+    box-shadow var(--motion-surface) var(--ease-out),
+    border-color var(--motion-surface) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .recipe-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-card-hover);
+    border-color: rgba(30, 39, 33, 0.13);
+  }
+}
+
+.photo-link .food {
+  transition: transform 420ms var(--ease-out);
+}
+
+.recipe-card:hover .photo-link .food {
+  transform: scale(1.035);
+}
+
+.recipe-photo > .badge {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  color: var(--ink);
+  box-shadow: 0 2px 10px rgba(20, 28, 22, 0.1);
+}
+
+.favorite {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 2px 10px rgba(20, 28, 22, 0.1);
+  transition:
+    transform var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out);
+}
+
+.favorite:hover {
+  background: #ffffff;
+  transform: scale(1.08);
+}
+
+.recipe-body {
+  padding: 13px 15px 14px;
+}
+
+.detail-hero {
+  background: var(--card);
+  box-shadow: var(--shadow-hero);
+}
+
+.detail-hero > .food {
+  box-shadow: var(--shadow-photo);
+}
+
+.step-number,
+.step > span {
+  background: var(--action);
+  box-shadow: none;
+}
+
+.log-entry {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+/* --- 9. Weekly Planner Polish --- */
+.recipe-pool.panel {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* Generous invisible bleed room so hovered pool-card diffused shadows never clip */
+.pool-row {
+  padding: 16px 16px 36px;
+  margin: -16px -16px -36px;
+}
+
+.pool-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition:
+    transform var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-surface) var(--ease-out),
+    border-color var(--motion-quick) var(--ease-out);
+}
+
+.pool-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+.calendar-scroll {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  background: var(--card);
+}
+
+.calendar-corner,
+.day-head {
+  background: var(--surface-subtle);
+}
+
+.day-head.today {
+  background: var(--primary-soft);
+  box-shadow: inset 0 2px 0 var(--action);
+}
+
+.day-caption .today-label {
+  color: var(--action-ink);
+}
+
+.planner-heading .planner-add-meal {
+  background: var(--action);
+  border-color: var(--action);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.planner-heading .planner-add-meal:hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: var(--action-hover);
+}
+
+.meal-label {
+  background: var(--surface-subtle);
+}
+
+.meal-slot {
+  transition:
+    background var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out);
+}
+
+.slot-add {
+  opacity: 0.45;
+  border-radius: 10px;
+  border: 1px dashed transparent;
+  transition:
+    opacity var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out),
+    border-color var(--motion-quick) var(--ease-out);
+}
+
+.meal-slot:hover .slot-add,
+.slot-add:focus-visible {
+  opacity: 1;
+}
+
+.slot-add:hover {
+  background: rgba(255, 241, 232, 0.72);
+  border: 1px dashed var(--primary-border);
+  color: var(--primary);
+}
+
+.planned-card {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xs);
+  transition:
+    transform var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-surface) var(--ease-out),
+    border-color var(--motion-quick) var(--ease-out);
+}
+
+.planned-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+.plan-remove {
+  opacity: 0.45;
+  transition:
+    opacity var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out);
+}
+
+.planned-card:hover .plan-remove,
+.plan-remove:focus-visible {
+  opacity: 1;
+}
+
+.plan-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.add-dish {
+  border-radius: 8px;
+  color: var(--muted);
+  opacity: 0.78;
+  transition:
+    opacity var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out),
+    border-color var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out);
+}
+
+.add-dish:hover {
+  opacity: 1;
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+/* --- 10. Inventory Table Fix & Refinement --- */
+.inventory-panel {
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+
+/* Fix right-edge clipping of the Actions column when stock-control slider is active */
+.inventory-table:has(.stock-control) {
+  min-width: 720px;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-name {
+  width: 22%;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-location {
+  width: 11%;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-quantity {
+  width: 224px;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-expiry {
+  width: 14%;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-status {
+  width: 11%;
+}
+
+.inventory-table:has(.stock-control) .inventory-col-actions {
+  width: 102px;
+}
+
+.inventory-table .stock-control {
+  width: 210px;
+}
+
+.inventory-table .badge {
+  border-color: transparent;
+}
+
+.inventory-row-actions {
+  align-items: center;
+  gap: 4px;
+}
+
+.inventory-row-actions button {
+  padding: 0 7px;
+  border-radius: 7px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.inventory-row-actions button:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.inventory-row-actions .danger-button {
+  width: 28px;
+  padding: 0;
+}
+
+.inventory-row-actions .danger-button:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.inventory-table tbody tr {
+  transition: background var(--motion-quick) var(--ease-out);
+}
+
+.inventory-panel tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+.lot-location {
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border-color: transparent;
+}
+
+.lot-location:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.lot-location:focus,
+.lot-location:focus-visible {
+  background: var(--card);
+  border-color: transparent;
+  outline: 1.5px solid var(--primary);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px rgba(207, 72, 24, 0.13);
+}
+
+.attention-item:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.recipe-filters select:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: transparent;
+}
+
+.settings-serving-value input,
+.settings-serving-value input:hover {
+  border: 0;
+  background: transparent;
+}
+
+.stock-rail {
+  height: 7px;
+  box-shadow: inset 0 1px 2px rgba(24, 32, 26, 0.1);
+}
+
+.stock-knob {
+  box-shadow:
+    0 1px 3px rgba(24, 32, 26, 0.16),
+    0 3px 8px rgba(24, 32, 26, 0.1);
+}
+
+.stock-track:hover .stock-knob {
+  box-shadow:
+    0 0 0 4px rgba(102, 124, 89, 0.14),
+    0 2px 6px rgba(24, 32, 26, 0.18);
+}
+
+/* --- 11. Shopping List Polish --- */
+.shopping-row {
+  margin-inline: -10px;
+  padding: 11px 10px;
+  border-radius: 10px;
+  transition: background var(--motion-quick) var(--ease-out);
+}
+
+.shopping-row:hover {
+  background: var(--surface-subtle);
+}
+
+.shopping-stats > div {
+  border: 1px solid transparent;
+}
+
+.shopping-stats > div:first-child {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+}
+
+.panel.covered {
+  background: var(--sage-soft);
+  border-color: var(--sage-border);
+  box-shadow: none;
+}
+
+/* --- 12. Dialogs, Settings, Assistant Drawer & Toast --- */
+.dialog {
+  border: 1px solid rgba(30, 39, 33, 0.1);
+  box-shadow: var(--shadow-dialog);
+}
+
+.dialog::backdrop {
+  background: var(--overlay);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.dialog.drawer {
+  border-right: 0;
+  box-shadow: var(--shadow-drawer);
+}
+
+.inspiration-popover {
+  border-color: var(--border);
+  box-shadow: var(--shadow-floating);
+}
+
+.dialog-head > button[aria-label="关闭面板"] {
+  border-radius: 8px;
+  color: var(--muted);
+  transition:
+    background var(--motion-quick) var(--ease-out),
+    color var(--motion-quick) var(--ease-out);
+}
+
+.dialog-head > button[aria-label="关闭面板"]:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.settings-sidebar {
+  background: var(--side);
+}
+
+.settings-sidebar nav button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.settings-sidebar nav button:hover:not(.selected) {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.settings-sidebar nav button.selected {
+  background: var(--nav-active-bg);
+  border-color: transparent;
+  color: var(--action-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.settings-sidebar nav button.selected svg {
+  color: var(--action);
+}
+
+.assistant-dialog .assistant-compose {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  transition:
+    border-color var(--motion-quick) var(--ease-out),
+    box-shadow var(--motion-quick) var(--ease-out);
+}
+
+.assistant-dialog .assistant-compose:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(207, 72, 24, 0.12);
+}
+
+.assistant-dialog .assistant-compose textarea,
+.assistant-dialog .assistant-compose textarea:hover,
+.assistant-dialog .assistant-compose textarea:focus,
+.assistant-dialog .assistant-compose textarea:focus-visible {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+@keyframes chefish-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.toast {
+  background: rgba(30, 39, 33, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 11px 16px;
+  box-shadow: var(--shadow-floating);
+  animation: chefish-toast-in 200ms var(--ease-out);
+}
+
+.toast button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* --- 13. Silky Micro-Interactions --- */
+@keyframes chefish-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.22);
+  }
+  75% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes chefish-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.favorite.active svg {
+  animation: chefish-pop 280ms var(--ease-out);
+}
+
+.purchase-check:checked {
+  animation: chefish-pop 240ms var(--ease-out);
+}
+
+.seasoning-toggle {
+  transition:
+    color var(--motion-quick) var(--ease-out),
+    background var(--motion-quick) var(--ease-out),
+    transform var(--motion-quick) var(--ease-out);
+}
+
+.seasoning-toggle.is-missing svg {
+  animation: chefish-pop 260ms var(--ease-out);
+}
+
+.shopping-row.is-stocked {
+  transition:
+    opacity var(--motion-surface) var(--ease-out),
+    background var(--motion-quick) var(--ease-out);
+}
+
+.inspiration-popover:popover-open {
+  animation: chefish-popover-in 150ms var(--ease-out);
+}
+
+.drag-preview {
+  transform: none;
+  box-shadow: var(--shadow-floating);
+  border: 1px solid var(--border-strong);
+  cursor: grabbing;
+}
+
+.planned-card.drag-preview {
+  display: block;
+  padding: 0;
+  gap: 0;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.pool-card.drag-preview {
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.pool-card:has(.draggable.dragging),
+.planned-card:has(.draggable.dragging) {
+  opacity: 0.32;
+}
+
+.pool-card:has(.draggable.dragging) .draggable.dragging,
+.planned-card:has(.draggable.dragging) .draggable.dragging {
+  opacity: 1;
+}
+
+.meal-slot.over {
+  background: rgba(237, 243, 232, 0.85);
+  box-shadow: inset 0 0 0 2px var(--sage);
+}
+
+/* --- 14. Reduced Motion Respect --- */
+@media (prefers-reduced-motion: reduce) {
+  .page:not([hidden]),
+  .toast,
+  .favorite.active svg,
+  .purchase-check:checked,
+  .seasoning-toggle.is-missing svg,
+  .inspiration-popover:popover-open {
+    animation: none !important;
+  }
+  .recipe-card:hover,
+  .pool-card:hover,
+  .planned-card:hover,
+  .favorite:hover,
+  .drag-preview {
+    transform: none !important;
+  }
+}

@@ -6,14 +6,14 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:5173",
+    baseURL: "http://127.0.0.1:1420",
     browserName: "chromium",
     channel: "msedge",
     trace: "retain-on-failure",
   },
   webServer: {
     command: "npm run dev",
-    url: "http://127.0.0.1:5173",
+    url: "http://127.0.0.1:1420",
     reuseExistingServer: true,
   },
   outputDir: "test-results",

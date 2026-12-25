@@ -1,39 +1,48 @@
 :root {
-  --canvas: #f7f8f5;
-  --side: #f2f4ef;
+  --canvas: #f6f4ef;
+  --side: #efede7;
+  --surface-subtle: #f8f6f2;
   --card: #ffffff;
-  --ink: #263029;
-  --muted: #727b73;
-  --subtle: #858d83;
+  --ink: #222924;
+  --muted: #686f68;
+  --subtle: #8d938c;
+  /* Focus ring stays #cf4818 for accessibility & test parity; UI accents use matte terracotta */
   --primary: #cf4818;
-  --primary-hover: #b73c11;
-  --primary-soft: #fff0e6;
-  --primary-border: #f1d2c1;
-  --sage: #667c59;
+  --primary-hover: #9f401f;
+  --primary-soft: #f5ebe4;
+  --primary-border: #e3cec1;
+  /* Theme: Matte Terracotta / Red-Tea Clay (semantic tokens ready for future skins) */
+  --action: #b64e2a;
+  --action-hover: #9f401f;
+  --action-ink: #a54321;
+  --nav-active-bg: #f3e8e0;
+  --badge-neutral-bg: rgba(34, 41, 36, 0.055);
+  --badge-neutral-ink: #525953;
+  --sage: #556b4d;
   --sage-soft: #edf3e8;
-  --sage-border: #d6e2cd;
-  --tag-cuisine-ink: #a14424;
-  --tag-cuisine-bg: #fff0e6;
-  --tag-cuisine-border: #e8c3af;
-  --tag-trait-ink: #4f6945;
+  --sage-border: #ccd9c2;
+  --tag-cuisine-ink: #8c472c;
+  --tag-cuisine-bg: #f5ebe4;
+  --tag-cuisine-border: #e0cbc0;
+  --tag-trait-ink: #485d40;
   --tag-trait-bg: #edf3e8;
-  --tag-trait-border: #c6d7bb;
-  --tag-method-ink: #3f6481;
-  --tag-method-bg: #eaf2f8;
-  --tag-method-border: #bfd2e1;
-  --tag-custom-ink: #73558a;
-  --tag-custom-bg: #f3edf7;
-  --tag-custom-border: #d6c5e2;
-  --ochre: #946519;
-  --danger: #b7352b;
-  --danger-soft: #fcebe7;
-  --danger-border: #efc9c1;
-  --border: #e5e9e2;
-  --border-strong: #cbd3c6;
-  --hover: #eef1ea;
-  --overlay: #252b264d;
-  --image-overlay: #fffffff2;
-  --focus: #cf481880;
+  --tag-trait-border: #c7d4be;
+  --tag-method-ink: #3c586d;
+  --tag-method-bg: #ebf0f4;
+  --tag-method-border: #c4d1db;
+  --tag-custom-ink: #654f76;
+  --tag-custom-bg: #f1ecf4;
+  --tag-custom-border: #d5cadc;
+  --ochre: #8d6321;
+  --danger: #b23b31;
+  --danger-soft: #f8eae7;
+  --danger-border: #e6c6bf;
+  --border: rgba(34, 41, 36, 0.075);
+  --border-strong: rgba(34, 41, 36, 0.16);
+  --hover: rgba(34, 41, 36, 0.048);
+  --overlay: rgba(24, 30, 26, 0.34);
+  --image-overlay: rgba(255, 255, 255, 0.86);
+  --focus: rgba(182, 78, 42, 0.45);
   --radius: 18px;
   --radius-card: 14px;
   --radius-sm: 10px;
@@ -43,15 +52,42 @@
   --control-font-size: 14px;
   --control-font-size-compact: 12px;
   --control-icon-size: 16px;
-  --shadow: 0 2px 8px #252b2604;
-  --shadow-floating: 0 10px 28px #252b261a;
-  --shadow-dialog: 0 20px 80px #252b2633;
-  --motion-quick: 140ms;
-  --motion-surface: 220ms;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Warm-diffused elevation system for cards, surfaces, popovers & modals */
+  --shadow-xs:
+    0 1px 2px rgba(34, 32, 24, 0.045),
+    0 4px 12px -3px rgba(34, 32, 24, 0.065);
+  --shadow:
+    0 1px 2px rgba(34, 32, 24, 0.045),
+    0 8px 22px -6px rgba(34, 32, 24, 0.085),
+    0 20px 48px -14px rgba(34, 32, 24, 0.075);
+  --shadow-hero:
+    0 2px 4px rgba(34, 32, 24, 0.05),
+    0 12px 30px -8px rgba(136, 76, 46, 0.11),
+    0 26px 60px -16px rgba(34, 32, 24, 0.1);
+  --shadow-card-hover:
+    0 4px 10px -2px rgba(34, 32, 24, 0.08),
+    0 16px 38px -8px rgba(34, 32, 24, 0.13),
+    0 30px 64px -18px rgba(34, 32, 24, 0.1);
+  --shadow-floating:
+    0 4px 12px -2px rgba(34, 32, 24, 0.1),
+    0 18px 44px -8px rgba(34, 32, 24, 0.16),
+    0 34px 72px -18px rgba(34, 32, 24, 0.12);
+  --shadow-dialog:
+    0 12px 28px -6px rgba(20, 22, 18, 0.18),
+    0 32px 74px -14px rgba(20, 22, 18, 0.25),
+    0 58px 116px -22px rgba(20, 22, 18, 0.18);
+  --shadow-drawer:
+    -6px 0 24px rgba(20, 22, 18, 0.1),
+    -24px 0 68px rgba(20, 22, 18, 0.17);
+  --shadow-photo:
+    0 2px 6px rgba(34, 32, 24, 0.08),
+    0 12px 28px -6px rgba(34, 32, 24, 0.16);
+  --motion-quick: 150ms;
+  --motion-surface: 240ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --font-size-page: 31px;
-  --font-size-section: 21px;
+  --font-size-page: 30px;
+  --font-size-section: 20px;
   --font-size-card: 16px;
   --font-size-content: 14px;
   --font-size-support: 13px;

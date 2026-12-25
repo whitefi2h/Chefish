@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Chefish",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "identifier": "com.chefish.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build",
-    "devUrl": "http://127.0.0.1:5173",
+    "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../dist"
   },
   "app": {
@@ -15,8 +15,9 @@
         "title": "Chefish \u00b7 \u6211\u7684\u53a8\u623f",
         "width": 1440,
         "height": 900,
-        "minWidth": 1000,
-        "minHeight": 700,
+        "minWidth": 900,
+        "minHeight": 560,
+        "visible": false,
         "decorations": true,
         "dragDropEnabled": false
       }

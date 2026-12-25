@@ -207,6 +207,17 @@ export default function NativeShopping() {
   } | null>(null);
   const [detail, setDetail] = useState<ShoppingLine | null>(null);
   const [showPurchased, setShowPurchased] = useState(false);
+  const [checkingKeys, setCheckingKeys] = useState<
+    Record<string, "pending" | "committed">
+  >({});
+  useEffect(() => {
+    setCheckingKeys((prev) => {
+      const entries = Object.entries(prev).filter(([, s]) => s === "pending");
+      return entries.length === Object.keys(prev).length
+        ? prev
+        : Object.fromEntries(entries);
+    });
+  }, [forecast]);
   const items = forecast?.items ?? [];
   const pending = shoppingPending(forecast);
   const missingSeasonings = supplies(state).filter((s) => s.missing);
@@ -364,96 +375,110 @@ export default function NativeShopping() {
                   )}
                   {displayed
                     .filter((i) => i.source === source)
-                    .map((i) => (
-                      <div
-                        className={`shopping-row ${i.remaining === "0" && i.unreceived === "0" && i.received !== "0" ? "is-stocked" : ""}`}
-                        key={
-                          i.id ?? `${i.weekStart}|${i.ingredientId}|${i.unit}`
-                        }
-                        tabIndex={0}
-                        role="group"
-                        aria-label={`采购项目 · ${i.name}`}
-                        title="右键查看详情"
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          setDetail(i);
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            event.target === event.currentTarget &&
-                            (event.key === "ContextMenu" ||
-                              (event.shiftKey && event.key === "F10"))
-                          ) {
+                    .map((i) => {
+                      const rowKey =
+                        i.id ?? `${i.weekStart}|${i.ingredientId}|${i.unit}`;
+                      const isChecking = !!checkingKeys[rowKey];
+                      const isDone =
+                        isChecking ||
+                        (i.remaining === "0" &&
+                          i.purchased !== "0" &&
+                          Number(i.unreceived) === 0);
+                      return (
+                        <div
+                          className={`shopping-row ${isDone ? "is-stocked" : ""}`}
+                          key={rowKey}
+                          tabIndex={0}
+                          role="group"
+                          aria-label={`采购项目 · ${i.name}`}
+                          title="右键查看详情"
+                          onContextMenu={(event) => {
                             event.preventDefault();
-                            event.stopPropagation();
                             setDetail(i);
-                          }
-                        }}
-                      >
-                        <div className="shopping-name">
-                          <div className="shopping-title">
-                            <IngredientAvatar
-                              ingredient={
-                                state.ingredients.find(
-                                  (ingredient) =>
-                                    ingredient.id === i.ingredientId,
-                                ) ?? { name: i.name }
-                              }
-                            />
-                            <strong title={i.name}>{i.name}</strong>
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target === event.currentTarget &&
+                              (event.key === "ContextMenu" ||
+                                (event.shiftKey && event.key === "F10"))
+                            ) {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              setDetail(i);
+                            }
+                          }}
+                        >
+                          <div className="shopping-name">
+                            <div className="shopping-title">
+                              <IngredientAvatar
+                                ingredient={
+                                  state.ingredients.find(
+                                    (ingredient) =>
+                                      ingredient.id === i.ingredientId,
+                                  ) ?? { name: i.name }
+                                }
+                              />
+                              <strong title={i.name}>{i.name}</strong>
 
-                            {i.hidden && <Badge>已忽略</Badge>}
-                            {!i.hidden &&
-                              i.remaining === "0" &&
-                              i.purchased !== "0" &&
-                              Number(i.unreceived) === 0 && (
-                                <Badge>已购买</Badge>
-                              )}
+                              {i.hidden && <Badge>已忽略</Badge>}
+                              {!i.hidden && isDone && <Badge>已购买</Badge>}
+                            </div>
+                            <small>{shoppingDescription(i)}</small>
                           </div>
-                          <small>{shoppingDescription(i)}</small>
-                        </div>
-                        <div className="row-actions">
-                          <label className="shopping-check-target">
-                            <input
-                              type="checkbox"
-                              className="purchase-check"
-                              aria-label={`购买完成：${i.name}`}
-                              checked={
-                                i.remaining === "0" &&
-                                i.purchased !== "0" &&
-                                Number(i.unreceived) === 0
+                          <div className="row-actions">
+                            <label className="shopping-check-target">
+                              <input
+                                type="checkbox"
+                                className="purchase-check"
+                                aria-label={`购买完成：${i.name}`}
+                                checked={isDone}
+                                disabled={
+                                  disabled ||
+                                  isChecking ||
+                                  (i.remaining === "0" &&
+                                    Number(i.unreceived) === 0)
+                                }
+                                onChange={async () => {
+                                  setCheckingKeys((prev) => ({
+                                    ...prev,
+                                    [rowKey]: "pending",
+                                  }));
+                                  const ok = await mutate(
+                                    {
+                                      type: "purchase_level_shopping",
+                                      line_id: i.id,
+                                      expected_version: i.version,
+                                      ingredient_id: i.ingredientId,
+                                      unit: i.unit,
+                                      week_start: i.weekStart,
+                                    },
+                                    (s) => s,
+                                    "已购买并入库",
+                                  );
+                                  setCheckingKeys((prev) => {
+                                    if (!prev[rowKey]) return prev;
+                                    if (ok)
+                                      return { ...prev, [rowKey]: "committed" };
+                                    const next = { ...prev };
+                                    delete next[rowKey];
+                                    return next;
+                                  });
+                                }}
+                              />
+                            </label>
+                            <button
+                              disabled={disabled}
+                              aria-label={`删除${i.name}`}
+                              onClick={() =>
+                                setForm({ kind: "remove", line: i })
                               }
-                              disabled={
-                                disabled ||
-                                (i.remaining === "0" &&
-                                  Number(i.unreceived) === 0)
-                              }
-                              onChange={async () => {
-                                await mutate(
-                                  {
-                                    type: "purchase_level_shopping",
-                                    line_id: i.id,
-                                    expected_version: i.version,
-                                    ingredient_id: i.ingredientId,
-                                    unit: i.unit,
-                                    week_start: i.weekStart,
-                                  },
-                                  (s) => s,
-                                  "已购买并入库",
-                                );
-                              }}
-                            />
-                          </label>
-                          <button
-                            disabled={disabled}
-                            aria-label={`删除${i.name}`}
-                            onClick={() => setForm({ kind: "remove", line: i })}
-                          >
-                            <Trash2 size={15} />
-                          </button>
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                 </section>
               ))}
             </section>

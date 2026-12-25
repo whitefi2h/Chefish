@@ -15,10 +15,10 @@ import {
   ArrowLeft,
   ArrowRight,
   X,
-  PanelRightClose,
+  Sprout,
   Settings2,
 } from "lucide-react";
-import { DemoProvider, useDemo } from "./store";
+import { DemoProvider, useDemo, useNotice } from "./store";
 import { putMeal, shiftDate, weekLabel, pendingItems } from "./model";
 import { Badge, Modal, Food } from "./components";
 import Planner from "./Planner";
@@ -132,13 +132,13 @@ function Shell() {
     state,
     undo,
     canUndo,
-    notice,
     notify,
     weekStart,
     today,
     persistent,
     ready,
     busy,
+    saving,
     loadError,
     reload,
     forecast,
@@ -146,6 +146,10 @@ function Shell() {
   } = useDemo();
   const { route, navigate: setPage, back, canBack, reset } = useNavigation();
   const page = route.page;
+  const [visitedPages, setVisitedPages] = useState<string[]>([page]);
+  useEffect(() => {
+    setVisitedPages((prev) => (prev.includes(page) ? prev : [...prev, page]));
+  }, [page]);
   const identityNotify = useRef(notify);
   identityNotify.current = notify;
   useEffect(() => {
@@ -333,7 +337,7 @@ function Shell() {
             )}
             <span className="demo-indicator">
               {persistent
-                ? busy
+                ? busy || saving
                   ? "正在保存…"
                   : "本地数据库"
                 : "演示数据 · 刷新后重置"}
@@ -381,37 +385,39 @@ function Shell() {
               <button onClick={() => void reload()}>重试加载</button>
             </div>
           )}
-          {pages.map((p) => (
-            <fieldset
-              key={p.id}
-              hidden={page !== p.id}
-              className="page module-frame"
-              data-page={p.id}
-              data-window-state={windowLayout}
-            >
-              {p.id === "home" ? (
-                <Dashboard navigate={setPage} />
-              ) : p.id === "recipes" ? (
-                <Recipes
-                  onDevelopRecipe={
-                    persistent
-                      ? () =>
-                          setPanel({
-                            kind: "ai",
-                            prefill: "我想和你一起研发一道自创菜谱：",
-                          })
-                      : undefined
-                  }
-                />
-              ) : p.id === "pantry" ? (
-                <Inventory openLot={(id) => setPanel({ kind: "lot", id })} />
-              ) : p.id === "shopping" ? (
-                <Shopping />
-              ) : (
-                <Planner goShopping={() => setPage("shopping")} />
-              )}
-            </fieldset>
-          ))}
+          {pages
+            .filter((p) => p.id === page || visitedPages.includes(p.id))
+            .map((p) => (
+              <fieldset
+                key={p.id}
+                hidden={page !== p.id}
+                className="page module-frame"
+                data-page={p.id}
+                data-window-state={windowLayout}
+              >
+                {p.id === "home" ? (
+                  <Dashboard navigate={setPage} />
+                ) : p.id === "recipes" ? (
+                  <Recipes
+                    onDevelopRecipe={
+                      persistent
+                        ? () =>
+                            setPanel({
+                              kind: "ai",
+                              prefill: "我想和你一起研发一道自创菜谱：",
+                            })
+                        : undefined
+                    }
+                  />
+                ) : p.id === "pantry" ? (
+                  <Inventory openLot={(id) => setPanel({ kind: "lot", id })} />
+                ) : p.id === "shopping" ? (
+                  <Shopping />
+                ) : (
+                  <Planner goShopping={() => setPage("shopping")} />
+                )}
+              </fieldset>
+            ))}
         </main>
         <footer className="app-footer">
           <span>CHEFISH / {preferences.kitchenName}手记</span>
@@ -457,22 +463,26 @@ function Shell() {
           onClose={() => setPanel(null)}
         />
       )}
-      {notice && (
-        <div className="toast" role="status">
-          <span>{notice}</span>
-          {canUndo && <button onClick={undo}>撤销</button>}
-          <button aria-label="关闭提示" onClick={() => notify("")}>
-            <X size={15} />
-          </button>
-        </div>
-      )}
+      <ToastHost />
+    </div>
+  );
+}
+function ToastHost() {
+  const { notice, notify } = useNotice();
+  const { canUndo, undo } = useDemo();
+  if (!notice) return null;
+  return (
+    <div className="toast" role="status">
+      <span>{notice}</span>
+      {canUndo && <button onClick={undo}>撤销</button>}
+      <button aria-label="关闭提示" onClick={() => notify("")}>
+        <X size={15} />
+      </button>
     </div>
   );
 }
 function LeafMark() {
-  return (
-    <PanelRightClose className="sidebar-line-art" size={30} strokeWidth={1} />
-  );
+  return <Sprout className="sidebar-line-art" size={26} strokeWidth={1.5} />;
 }
 export default function App() {
   return (

@@ -938,19 +938,41 @@ export default function Planner({ goShopping }: { goShopping: () => void }) {
           </p>
         )}
         <DragOverlay dropAnimation={null} style={{ pointerEvents: "none" }}>
-          {active && (
-            <div className="drag-preview">
-              <GripVertical size={18} />{" "}
-              {(() => {
-                const plan = state.plans.find((p) => `plan:${p.id}` === active);
-                return plan
-                  ? recipeForPlan(state, plan).name
-                  : state.recipes.find(
-                      (r) => r.id === active.replace("recipe:", ""),
-                    )?.name;
-              })()}
-            </div>
-          )}
+          {active &&
+            (() => {
+              const plan = state.plans.find((p) => `plan:${p.id}` === active);
+              if (plan) {
+                const recipe = recipeForPlan(state, plan);
+                return (
+                  <article className="planned-card drag-preview">
+                    <Food image={recipe.image} name={recipe.name} />
+                    <strong>{recipe.name}</strong>
+                    <small>
+                      {recipe.minutes ? `${recipe.minutes} 分钟 · ` : ""}
+                      {plan.servings} 人份
+                    </small>
+                  </article>
+                );
+              }
+              const recipe = state.recipes.find(
+                (r) => r.id === active.replace("recipe:", ""),
+              );
+              if (!recipe) return null;
+              return (
+                <article className="pool-card drag-preview">
+                  <div className="draggable">
+                    <Food image={recipe.image} name={recipe.name} />
+                    <div>
+                      <strong>{recipe.name}</strong>
+                      <small>
+                        {recipe.minutes} 分钟 · {recipe.servings} 人份
+                      </small>
+                    </div>
+                    <GripVertical size={15} />
+                  </div>
+                </article>
+              );
+            })()}
         </DragOverlay>
       </DndContext>
       <div className="planner-bottom panel">
